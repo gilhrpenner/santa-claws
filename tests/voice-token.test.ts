@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, components, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
+const player = { playerKey: "a".repeat(64) };
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 function backend() {
   const t = convexTest(schema, modules);
@@ -44,7 +45,12 @@ test("restricts access and duration, hides upstream failures and bounds requests
   vi.stubGlobal("fetch", fetch);
   vi.stubEnv("VOICE_ENABLED", "true");
   vi.stubEnv("ASSEMBLYAI_API_KEY", "mock");
-  const token = () => t.action(api.voice.getToken, { playerKey: "test" });
+  await t.mutation(api.players.join, player);
+  expect(await t.action(api.voice.getToken, { playerKey: "f".repeat(64) })).toEqual({
+    ok: false, reason: "voice unavailable",
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  const token = () => t.action(api.voice.getToken, player);
   expect(await token()).toEqual({ ok: true, token: "fixture" });
   const [url, options] = fetch.mock.calls[0];
   expect(url).toBe("https://token.assemblyai.com/v1/token");
@@ -64,9 +70,12 @@ test("restricts access and duration, hides upstream failures and bounds requests
 test("rejects empty keys and caps global starts at five in a minute", async () => {
   const t = backend();
   const reserve = (playerKey: string) => t.mutation(internal.voice.reserve, { playerKey });
-  expect(await reserve("")).toBe(false);
-  for (let i = 0; i < 5; i++) expect(await reserve(String(i))).toBe(true);
-  expect(await reserve("another")).toBe(false);
+  await expect(reserve("")).rejects.toThrow("Invalid player");
+  for (let i = 0; i < 6; i++) {
+    const playerKey = String(i).repeat(64);
+    await t.mutation(api.players.join, { playerKey });
+    expect(await reserve(playerKey)).toBe(i < 5);
+  }
 });
 
 test("the 300th reservation closes the budget until midnight UTC", async () => {
@@ -75,7 +84,8 @@ test("the 300th reservation closes the budget until midnight UTC", async () => {
     voiceDaily: { kind: "fixed window", rate: 300, period: DAY, start: 0 },
   });
   await t.run(ctx => limits.limit(ctx, "voiceDaily", { count: 299 }));
-  const reserve = () => t.mutation(internal.voice.reserve, { playerKey: "test" });
+  await t.mutation(api.players.join, player);
+  const reserve = () => t.mutation(internal.voice.reserve, player);
   expect(await reserve()).toBe(true);
   vi.setSystemTime(new Date("2026-12-26T23:59Z"));
   expect(await reserve()).toBe(false);

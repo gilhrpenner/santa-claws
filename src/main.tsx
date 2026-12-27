@@ -4,6 +4,7 @@ import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { connect } from "./game/convex";
 import "./styles.css";
 
 const url = import.meta.env.VITE_CONVEX_URL;
@@ -24,7 +25,7 @@ root.render(
   <StrictMode>
     {convex ? (
       <ConvexProvider client={convex}>
-        <App hasConvex />
+        <App connection={connect(convex)} />
       </ConvexProvider>
     ) : (
       <App />

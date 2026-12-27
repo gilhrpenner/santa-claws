@@ -348,3 +348,21 @@
     transform: none;
   }
 }
+.ticker {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  min-width: 0;
+  gap: 1em;
+  font: 900 clamp(12px, 1.9svh, 15px)/1.3 Nunito, sans-serif;
+  padding-bottom: 4px;
+  text-shadow: 0 1px 2px white;
+}
+.ticker span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ticker span:first-child { flex: none; }
+.reward h2 { overflow-wrap: anywhere; max-width: 100%; }
+.reward button + button { margin-top: 1em; }

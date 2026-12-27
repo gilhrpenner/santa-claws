@@ -35,9 +35,9 @@ for (const mode of ["keyboard", "touch"] as const) {
         await skip(500);
       };
       if (mode === "keyboard") {
-        await expect(button("Start")).toBeFocused();
+        await expect(button("Play without mic")).toBeFocused();
         await key("Enter");
-      } else await tap("Start");
+      } else await tap("Play without mic");
       await phase("aiming");
       await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 80));
       await phase("aiming");

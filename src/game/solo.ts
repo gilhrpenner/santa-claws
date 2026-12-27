@@ -1,5 +1,5 @@
+import { slotTiers } from "../../shared/machine";
 import {
-  SLOT_TIER,
   TICKS_PER_SECOND,
   type Control,
   type Phase,
@@ -31,6 +31,8 @@ export class SoloRun {
   busy = false;
   retry?: () => void;
   onChange?: () => void;
+  filled?: boolean[];
+  private decideUntil = Infinity;
   private api: SoloService;
   private now: () => number;
   private turn?: Turn;
@@ -111,10 +113,24 @@ export class SoloRun {
     }
     void this.request(async () => {
       this.turn = await this.api.startTurn();
-      this.result = undefined;
+      const { snapshot, log, seed } = this.turn;
+      const phase = snapshot?.phase ?? "aiming";
+      const elapsed = snapshot?.elapsedMs ?? 0;
+      this.result = snapshot?.decision ?? undefined;
       this.upgrade = null;
-      this.clock = new RoundClock({ seed: this.turn.seed }, this.now());
-      this.phaseTo("aiming");
+      if (snapshot) {
+        this.canes = snapshot.canes;
+        this.haul = snapshot.haul;
+        this.prizes = [...snapshot.prizes];
+      }
+      this.clock = new RoundClock(
+        { seed, mode: phase === "risking" ? "risk" : "solo" },
+        this.now() - elapsed,
+        log,
+      );
+      if (phase === "deciding") this.decideUntil = this.now() + 120000 - elapsed;
+      else this.clock.advance(this.now());
+      this.phaseTo(phase);
     });
   }
 
@@ -137,6 +153,11 @@ export class SoloRun {
     if (this.phase !== "deciding" || !this.offer) return;
     void this.request(async () => {
       const seed = await this.api.startRisk(this.turn!.id);
+      if (seed === null) {
+        this.bank(this.prize!);
+        this.phaseTo("attract");
+        return;
+      }
       this.clock = new RoundClock({ mode: "risk", seed }, this.now());
       this.phaseTo("risking");
     });
@@ -146,9 +167,13 @@ export class SoloRun {
     if (this.active) this.clock.input(event, control, this.now());
   };
 
+  save = () => {
+    if (this.turnId) this.api.save?.(this.turnId, this.clock.log);
+  };
+
   private drop() {
     this.phaseTo("plunging");
-    if (!this.risk) this.canes--;
+    if (!this.risk && !this.turn?.snapshot) this.canes--;
     void this.request(async () => {
       const { log } = this.clock;
       if (this.risk) {
@@ -156,6 +181,7 @@ export class SoloRun {
       } else {
         this.result = await this.api.finishSolo(this.turn!.id, log);
         if (this.result.status === "snatched") this.canes++;
+        if (this.result.status === "caught") this.decideUntil = this.now() + 120000;
       }
     });
   }
@@ -176,6 +202,9 @@ export class SoloRun {
     this.progress = ms ? Math.min(1, (this.now() - this.since) / ms) : 0;
     if (this.busy || (ms && this.progress < 1)) return;
     switch (this.phase) {
+      case "deciding":
+        if (this.now() >= this.decideUntil) this.keep();
+        break;
       case "plunging":
         this.phaseTo(!this.risk && this.result?.status === "snatched" ? "snatched" : "lifting");
         break;
@@ -205,12 +234,13 @@ export class SoloRun {
       this.phase === "unwrapping" ||
       this.phase === "deciding" ||
       this.phase === "snatched";
-    const slots = SLOT_TIER.map((tier, index) => ({
+    const slots = slotTiers.map((tier, index) => ({
       tier,
       filled:
         !this.risk &&
-        !(removed && targetSlot === index) &&
-        (this.turn?.restockMs[index] ?? 0) <= (state.tick * 1000) / TICKS_PER_SECOND,
+        (this.filled?.[index] ??
+          (!(removed && targetSlot === index) &&
+            (this.turn?.restockMs[index] ?? 0) <= (state.tick * 1000) / TICKS_PER_SECOND)),
     }));
     return {
       ...this.clock.display(),

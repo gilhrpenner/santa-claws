@@ -25,7 +25,7 @@ export function useVoice(
     setSampling(true);
     try {
       await voice.calibrate(calibration[cal]);
-      setCal((n) => n + 1);
+      if (voice === controller.current) setCal((n) => n + 1);
     } catch {
       if (voice === controller.current) setStatus("failed");
     } finally {
@@ -48,7 +48,7 @@ export function useVoice(
         if (voice === controller.current) latest.current.onMeter(meter);
       },
       onStatus: (value) => {
-        if (voice === controller.current) setStatus(value);
+        if (voice === controller.current) setStatus(value === "idle" ? "failed" : value);
       },
     });
     controller.current = voice;
@@ -65,20 +65,22 @@ export function useVoice(
     return () => voice.endTurn();
   }, [status, turnId]);
 
+  function release() {
+    const voice = controller.current;
+    controller.current = null;
+    void voice?.stop();
+  }
+  function stop() {
+    release();
+    setStatus("idle");
+    setSampling(false);
+  }
+
   useEffect(() => {
-    if (failed) {
-      void controller.current?.stop();
-      controller.current = null;
-    }
+    if (failed) release();
   }, [failed]);
 
-  useEffect(
-    () => () => {
-      void controller.current?.stop();
-      controller.current = null;
-    },
-    [],
-  );
+  useEffect(() => release, []);
 
   const label = failed
     ? "Mic off · Retry"
@@ -87,5 +89,5 @@ export function useVoice(
       : status === "idle" || status === "ready"
         ? "Yell"
         : status;
-  return { status, failed, start, label, sampling };
+  return { status, failed, start, stop, label, sampling, skip: () => setStatus("ready") };
 }

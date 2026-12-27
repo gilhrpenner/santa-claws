@@ -176,7 +176,7 @@ export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
             <div className="sources">
               {createVoice ? (
                 <>
-                  <button aria-pressed={!usingVoice} onClick={() => setSource("keys")}>
+                  <button aria-pressed={!usingVoice} onClick={() => { voice.stop(); setSource("keys"); }}>
                     Keys
                   </button>
                   <button

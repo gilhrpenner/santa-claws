@@ -1,11 +1,11 @@
 import { ErrorBoundary } from "@sentry/react";
-import { Suspense, useEffect, useReducer, useState, type ComponentType } from "react";
+import { Suspense, useEffect, useState, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
 import { FlatScene } from "./FlatScene";
 import { Controls } from "./Controls";
-import { SoloRun } from "./solo";
-import { createSampleService, type SoloService } from "./service";
-import { useVoice, type CreateVoice } from "./useVoice";
+import type { SoloRun } from "./solo";
+import { Feed } from "./Community";
+import type { Live } from "./convex";
 import "./game.css";
 
 const dollars = new Intl.NumberFormat("en-US", {
@@ -18,20 +18,18 @@ const cash = (cents: number) => dollars.format(cents / 100);
 type Props = {
   back: () => void;
   Scene?: ComponentType<GameSceneProps>;
-  service?: SoloService;
-  createVoice?: CreateVoice;
+  game: SoloRun;
+  live?: Live;
+  micOff: boolean;
+  listening: boolean;
+  practice: () => void;
 };
 
-export function SoloGame({ back, Scene, service, createVoice }: Props) {
-  const [game] = useState(() => new SoloRun(service ?? createSampleService()));
-  const [, redraw] = useReducer((n) => n + 1, 0);
-  const voice = useVoice(createVoice, game.turnId, {
-    onEvent: (event) => game.input(event, "voice"),
-    onMeter: () => {},
-  });
+export function SoloGame({ back, Scene, game, live, micOff, listening, practice }: Props) {
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const dimensional = Scene && !sceneFailed;
 
   useEffect(() => {
-    game.onChange = redraw;
     let frame: number;
     function play() {
       game.frame();
@@ -40,7 +38,6 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
     play();
     return () => {
       cancelAnimationFrame(frame);
-      game.onChange = undefined;
     };
   }, [game]);
 
@@ -61,7 +58,7 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
   }[phase];
 
   return (
-    <main className={"arcade" + (Scene ? " dimensional" : "")} data-phase={phase}>
+    <main className={"arcade" + (dimensional ? " dimensional" : "")} data-phase={phase}>
       <header className="scoreboard">
         <button type="button" onClick={back} aria-label="Back" className="back">
           ‹
@@ -94,10 +91,10 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
         </span>
       </header>
       <div className="playfield">
-        {Scene ? (
-          <ErrorBoundary fallback={flat}>
+        {dimensional ? (
+          <ErrorBoundary fallback={flat} onError={() => setSceneFailed(true)}>
             <Suspense fallback={flat}>
-              <Scene getState={getState} quality={window.innerWidth < 640 ? "low" : "high"} />
+              <Scene getState={getState} quality={window.matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high"} />
             </Suspense>
           </ErrorBoundary>
         ) : (
@@ -108,17 +105,14 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
         <div role="status" className="notice">
           {message}
         </div>
-        {createVoice && game.active && voice.status !== "ready" && (
-          <button className="voice-start" disabled={voice.sampling} onClick={voice.start}>
-            {voice.label}
-          </button>
-        )}
+        <Feed live={live} />
         {game.active && (
           <Controls
             key={game.turnId}
             input={game.input}
             getState={getState}
-            hint={game.risk ? "One free try · Catch the glowing box!" : undefined}
+            hint={micOff ? "Mic off · Use keys or touch" : game.risk ? "One free try · Catch the glowing box!" :
+              listening ? "Yell to steer · Grab to drop" : undefined}
           />
         )}
       </div>
@@ -129,6 +123,7 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
             <button autoFocus onClick={retry}>
               Retry
             </button>
+            <button onClick={practice}>Practice machine</button>
           </section>
         </div>
       ) : summary ? (
@@ -159,7 +154,7 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
                 if (e.key === "ArrowLeft") e.currentTarget.querySelector("button")?.focus();
               }}
             >
-              <span className="kicker">{service ? "You caught" : "Sample prize"}</span>
+              <span className="kicker">{live && !live.sample ? "You caught" : "Sample prize"}</span>
               <h2 id="prize">{prize.name}</h2>
               <strong>{cash(prize.cents)}</strong>
               <button autoFocus disabled={busy} onClick={game.keep}>

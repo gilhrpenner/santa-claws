@@ -1,7 +1,22 @@
-import { SLOT_TIER, type Input, type Prize } from "../../shared/contract";
+import { slotTiers } from "../../shared/machine";
+import { samples } from "../../shared/samples";
+import { type Input, type Prize } from "../../shared/contract";
 import { evaluateLanding, replay, rollCatch } from "../../shared/sim";
 
-export type Turn = { id: string; seed: number; restockMs: number[] };
+export type Turn = {
+  id: string;
+  seed: number;
+  restockMs: number[];
+  snapshot?: {
+    canes: number;
+    haul: number;
+    prizes: Prize[];
+    elapsedMs: number;
+    phase: "aiming" | "deciding" | "risking";
+    decision: Catch | null;
+  };
+  log?: Input[];
+};
 type Catch = {
   status: "caught";
   prize: Prize;
@@ -13,33 +28,11 @@ export interface SoloService {
   startTurn(): Promise<Turn>;
   finishSolo(id: string, log: readonly Input[]): Promise<Outcome>;
   keep(id: string): Promise<void>;
-  startRisk(id: string): Promise<number>;
+  /** null when the two-minute decision was already kept. */
+  startRisk(id: string): Promise<number | null>;
+  save?(id: string, log: readonly Input[]): void;
   finishRisk(id: string, log: readonly Input[]): Promise<Prize | null>;
 }
-
-// Toy catalogue for offline play. Never expose the contents of an unopened slot.
-const samples: Prize[][] = [
-  [
-    { name: "Cocoa cauldron", cents: 2900, shape: "mug", color: "#e24355" },
-    { name: "Elf earmuffs", cents: 3900, shape: "hat", color: "#449f8c" },
-    { name: "Gingerbread bear", cents: 4500, shape: "plush", color: "#db7939" },
-  ],
-  [
-    { name: "Blizzard boots", cents: 9500, shape: "shoe", color: "#7552be" },
-    { name: "Candy cane radar", cents: 24500, shape: "gadget", color: "#28c4bf" },
-    { name: "Snowball launcher", cents: 41000, shape: "tool", color: "#dd5a3c" },
-  ],
-  [
-    { name: "Rocket sled", cents: 55000, shape: "vehicle", color: "#d64c4c" },
-    { name: "Pocket North Pole", cents: 87500, shape: "box", color: "#359fc0" },
-    { name: "Bottled aurora", cents: 145000, shape: "bottle", color: "#69e8a7" },
-  ],
-  [
-    { name: "Time-travel toaster", cents: 260000, shape: "gadget", color: "#ffad40" },
-    { name: "Flying cookie car", cents: 310000, shape: "vehicle", color: "#be5c38" },
-    { name: "Unlimited pudding", cents: 345000, shape: "food", color: "#8763b3" },
-  ],
-];
 
 type RecordOfTurn = Turn & {
   generation: number[];
@@ -50,11 +43,11 @@ type RecordOfTurn = Turn & {
   reward?: Prize | null;
 };
 
-export function createSampleService(random = Math.random, now = () => performance.now()): SoloService {
+export function createSampleService(random = Math.random, now = () => performance.now()) {
   const turns = new Map<string, RecordOfTurn>();
   const seed = () => Math.floor(random() * 0x100000000);
   const pick = (options: Prize[]) => options[Math.floor(random() * options.length)];
-  const slots = SLOT_TIER.map((tier) => ({
+  const slots = slotTiers.map((tier) => ({
     tier,
     prize: pick(samples[tier - 1]),
     ready: 0,
@@ -112,5 +105,5 @@ export function createSampleService(random = Math.random, now = () => performanc
       const state = replay({ seed: turn.riskSeed, mode: "risk" }, log);
       return (turn.reward = rollCatch(state, random()) ? pick(turn.upgrades) : null);
     },
-  };
+  } satisfies SoloService;
 }

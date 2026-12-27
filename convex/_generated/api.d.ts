@@ -9,6 +9,13 @@
  */
 
 import type * as health from "../health.js";
+import type * as players from "../players.js";
+import type * as prizeIngest from "../prizeIngest.js";
+import type * as prizes from "../prizes.js";
+import type * as runs from "../runs.js";
+import type * as slots from "../slots.js";
+import type * as turns from "../turns.js";
+import type * as values from "../values.js";
 import type * as voice from "../voice.js";
 
 import type {
@@ -19,6 +26,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   health: typeof health;
+  players: typeof players;
+  prizeIngest: typeof prizeIngest;
+  prizes: typeof prizes;
+  runs: typeof runs;
+  slots: typeof slots;
+  turns: typeof turns;
+  values: typeof values;
   voice: typeof voice;
 }>;
 

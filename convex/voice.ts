@@ -1,3 +1,4 @@
+import { checkPlayerSecret, credentials } from "./players";
 import { DAY, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { v, type Infer } from "convex/values";
 import { components, internal } from "./_generated/api";
@@ -9,18 +10,12 @@ const limits = new RateLimiter(components.rateLimiter, {
   voiceDaily: { kind: "fixed window", rate: 300, period: DAY, start: 0 },
 });
 
-// TODO(players): verify the player's secret and return their stable player ID.
-// This is only a bounded, caller-chosen rate key. It provides NO authentication.
-function checkPlayerSecret(playerKey: string) {
-  return /^[A-Za-z0-9_-]{1,128}$/.test(playerKey) ? playerKey : null;
-}
-
 export const reserve = internalMutation({
-  args: { playerKey: v.string() },
+  args: credentials,
   returns: v.boolean(),
   handler: async (ctx, { playerKey }) => {
-    const key = checkPlayerSecret(playerKey);
-    if (!key) return false;
+    const player = await checkPlayerSecret(ctx, playerKey);
+    const key = player._id;
     // One transaction. Don't create per-player rows after exhausting the budget.
     if (!(await limits.check(ctx, "voiceDaily")).ok ||
         !(await limits.check(ctx, "voiceGlobal")).ok ||
@@ -40,7 +35,7 @@ const result = v.union(
 );
 
 export const getToken = action({
-  args: { playerKey: v.string() },
+  args: credentials,
   returns: result,
   handler: async (ctx, args): Promise<Infer<typeof result>> => {
     const unavailable = { ok: false, reason: "voice unavailable" } as const;

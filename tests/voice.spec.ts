@@ -129,3 +129,32 @@ test("a missing token falls back without a socket", async ({ page }) => {
   await expect(page.getByRole("status")).toHaveText("refused");
   expect(sockets).toBe(0);
 });
+
+test("solo listens only after setup and falls back on the same turn when the socket drops", async ({ page }) => {
+  await fakeMic(page);
+  await page.route("**/src/voice/token.ts*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: 'export const voiceToken = () => async () => ({ ok: true, token: "fixture" });',
+  }));
+  let disconnect: (() => void) | undefined;
+  await page.routeWebSocket(/^wss:\/\/streaming\.assemblyai\.com\//, socket => {
+    socket.send(JSON.stringify({
+      type: "Begin", configuration: { model: "assemblyai-stt-3-7-realtime-agent", mode: "manual" },
+      expires_at: Math.floor(Date.now() / 1000) + 600,
+    }));
+    disconnect = () => { void socket.close({ code: 1011 }); };
+  });
+  await page.goto("/?view=flat");
+  await page.getByRole("button", { name: "Yell", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Calibrate room" })).toBeVisible();
+  await expect(page.locator(".arcade")).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip setup" }).click();
+  await expect(page.getByText("Yell to steer · Grab to drop")).toBeVisible();
+  await tone(page, 0.5);
+  await expect(page.locator(".charge span")).not.toHaveCSS("transform", "matrix(0, 0, 0, 1, 0, 0)");
+  disconnect!();
+  await expect(page.getByText("Mic off · Use keys or touch")).toBeVisible();
+  await expect(page.locator(".score").first()).toContainText("10");
+  await page.keyboard.press("Space");
+  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", "plunging");
+});

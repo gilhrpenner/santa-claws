@@ -6,14 +6,14 @@ Open `?demo=voice` over HTTPS or on localhost. **Local meter** needs only microp
 
 ## Game integration
 
-- Create one controller per player with `createVoiceController(handlers, voiceToken(client, playerKey))`. The factory and Convex token adapter live in `src/voice/index.ts` and `src/voice/token.ts`.
+- Create one controller per player with `createVoiceController(handlers, voiceToken(client, playerKey, ready))`. The factory and Convex token adapter live in `src/voice/index.ts` and `src/voice/token.ts`.
 - Call `start()` from a tap. Wait for the `calibrating` status and await each `calibrate(step)` in order, room, whisper, talk, scream. Each step samples 1.2 s. Calling `beginTurn` can also skip setup and use defaults.
 - Pass `{ turnId, followUpGrab: true }` to `beginTurn` for solo and pilots, false for saboteurs. Forward events in order. If the server rejects a word, call the returned controller's additional `rejectWord(yell, word)` method. It retries once while that yell is active.
 - Call `endTurn()` at every boundary, even after falling back to keys. On `denied`, `refused` or `failed`, offer keys. Hiding the page ends listening for that turn. Call `stop()` when leaving.
 
 ## Token gate
 
-The Convex deployment needs both `VOICE_ENABLED=true` and `ASSEMBLYAI_API_KEY`. Never put that key in Vite. **Player authentication is unfinished.** The demo uses a disposable ID. Replace `checkPlayerSecret` in `convex/voice.ts` with account verification before enabling public access.
+The Convex deployment needs both `VOICE_ENABLED=true` and `ASSEMBLYAI_API_KEY`. Never put that key in Vite. The game, yell drills and voice demo share an anonymous player. The token adapter waits for registration. The reservation mutation checks the secret and uses the server player ID for the rate limit. See [solo setup](SOLO.md).
 
 Fixed windows allow two attempts per player and five globally per minute, and 300 globally per UTC day. The existing rate limiter stores the daily count. Upstream failures consume attempts. A 15-second token can be reused during its lifetime, so these limits cannot guarantee a spend ceiling.
 

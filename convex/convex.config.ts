@@ -4,6 +4,7 @@ import { v } from "convex/values";
 
 const app = defineApp({
   env: {
+    FIRECRAWL_API_KEY: v.optional(v.string()),
     VOICE_ENABLED: v.optional(v.string()),
     ASSEMBLYAI_API_KEY: v.optional(v.string()),
   },

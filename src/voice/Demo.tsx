@@ -1,4 +1,4 @@
-import { useConvex } from "convex/react";
+import type { Connection } from "../game/convex";
 import { useEffect, useRef, useState } from "react";
 import type { VoiceMeter, VoiceStatus, Word } from "../../shared/contract";
 import santa from "../santa.svg";
@@ -21,9 +21,7 @@ const problems: Partial<Record<VoiceStatus, string>> = {
 };
 type Result = { yell: number; word: Word; ms: number };
 
-export default function VoiceDemo() {
-  const client = useConvex();
-  const [playerKey] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join("-"));
+export default function VoiceDemo({ connection }: { connection?: Connection }) {
   const controller = useRef<ReturnType<typeof createVoiceController> | null>(null);
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [step, setStep] = useState(0);
@@ -92,7 +90,7 @@ export default function VoiceDemo() {
           setResults(old => [{ yell: event.yell, word: event.word, ms }, ...old].slice(0, 6));
         }
       },
-    }, voiceToken(client, playerKey), {
+    }, voiceToken(connection?.client, connection?.key ?? "", connection?.ready), {
       endpointMs, noiseSuppression: noise, keyterms, noContext, localOnly,
       onQueue: setQueue,
       onDb: value => setDb(Math.round(value)),

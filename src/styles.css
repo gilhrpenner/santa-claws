@@ -167,3 +167,66 @@ footer {
     bottom: 0.35rem;
   }
 }
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 2vw, 18px);
+  width: min(94vw, 33rem);
+}
+.choices button {
+  padding: 0.65em 0.2em;
+  min-width: 0;
+  font-size: clamp(1.1rem, 5vw, 1.65rem);
+}
+.choices button:disabled {
+  opacity: 0.7;
+}
+.mic-note {
+  max-width: 90vw;
+  text-wrap: balance;
+  font-size: clamp(0.77rem, 2.5vw, 0.9rem);
+  font-weight: 800;
+  margin: 1.1rem auto 0;
+}
+.machine nav, .period {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6rem;
+}
+.machine nav a, .machine nav .link {
+  margin: 0;
+  padding: 0.7em;
+  border: 0;
+  min-width: 0;
+  background: none;
+  box-shadow: none;
+  font: 900 0.95rem Nunito, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.community {
+  width: min(80vw, 23rem);
+  max-height: 82dvh;
+  padding: 1.25rem;
+  text-align: center;
+  border: 3px solid;
+  border-radius: 26px;
+  box-shadow: 0 5px 0 var(--ink), inset 0 0 0 5px #ffcf4b;
+  background: var(--snow);
+  color: var(--ink);
+  font-weight: 850;
+}
+.community::backdrop { background: #092d3da6; }
+.community h2, .community h3 {
+  margin: 0.3em 0 0.65em;
+  font: 2.25rem/1 "Lilita One", sans-serif;
+}
+.community h3 { font-size: 1.6rem; margin-top: 1em; }
+.community button { padding: 0.45em 0.85em; min-width: 0; font-size: 1.1rem; }
+.community .close { position: absolute; right: 1em; top: 1em; padding: 0.2em 0.5em; }
+.period [aria-pressed="true"] { background: #43c2b1; box-shadow: none; }
+.community li { text-align: left; margin: 0.35em 1em 0 0; }
+.community b { float: right; color: #b72739; }
+.community p { margin: 0.5em 0; overflow-wrap: anywhere; }

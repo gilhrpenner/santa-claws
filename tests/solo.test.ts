@@ -80,3 +80,19 @@ test.each(["slipped", "snatched"] as const)(
     expect(finishes).toBe(1);
   },
 );
+
+test("a restored input log preserves the swing and advances controller counters across reload", () => {
+  const before = new RoundClock({ seed: 7 }, 0);
+  before.input({ kind: "hold", level: 1, yell: 1 }, "keys", 11000);
+  before.input({ kind: "word", word: "left", yell: 1 }, "keys", 11600);
+  before.input({ kind: "end", yell: 1 }, "keys", 11600);
+  before.advance(12000);
+  const resumed = new RoundClock({ seed: 7 }, -12000, before.log);
+  resumed.advance(0);
+  expect(resumed.state).toEqual(before.state);
+  resumed.input({ kind: "hold", level: 1, yell: 1 }, "keys", 100);
+  resumed.input({ kind: "word", word: "grab", yell: 1 }, "keys", 100);
+  resumed.advance(150);
+  expect(resumed.log.at(-1)?.yell).toBe(2);
+  expect(resumed.state).toEqual(replay({ seed: 7 }, resumed.log));
+});
