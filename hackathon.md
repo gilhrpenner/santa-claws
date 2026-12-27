@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime-agent
 - **Started:** 2026-12-27T02:32:20Z
-- **Last updated:** 2026-12-27T23:31:30Z
+- **Last updated:** 2026-12-27T23:39:15Z
 
 ## Partner evidence
 
@@ -104,3 +104,9 @@ unpacks compressed models and loads the scene in parallel. Versioned assets
 can stay cached for a year. The page revalidates and live scores still come
 from Convex (`src/scene/kit/keep.ts`, `src/scene/model.ts`, `src/game/SceneLoader.ts`,
 `public/_headers`, `worker/index.ts`, `tests/caching.test.ts`).
+
+### 2026-12-27 - 8f702c4
+Converted Santa’s shading texture to WebP while keeping the mesh and rig intact
+(`public/Santa.glb`). Sentry now measures when the 3D machine starts to appear
+separately from page load. The metric reports once with a fixed graphics quality
+label (`src/scene/GameScene.tsx`, `src/telemetry.ts`, `tests/monitoring.spec.ts`).
