@@ -230,3 +230,40 @@ footer {
 .community li { text-align: left; margin: 0.35em 1em 0 0; }
 .community b { float: right; color: #b72739; }
 .community p { margin: 0.5em 0; overflow-wrap: anywhere; }
+
+.machine .scream-start {
+  background: #e73d43;
+  color: var(--snow);
+  text-shadow: 0 2px 0 #a42234;
+  box-shadow: inset 0 4px #ff8582, 0 5px 0 var(--ink);
+  width: min(94vw, 33rem);
+  font-size: clamp(1.65rem, 6vw, 2rem);
+  padding: .42em .2em;
+}
+.scream-start:hover { background: #ce303c; }
+.scream-start small {
+  font: 1000 clamp(.85rem, 3.3vw, 1rem)/1 Nunito, sans-serif;
+  letter-spacing: .02em;
+}
+.solo-label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: min(83vw, 28rem);
+  margin: 1.15em auto .5em;
+  font: 1000 .86rem/1 Nunito, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+}
+.solo-label::before, .solo-label::after {
+  content: "";
+  height: 2px;
+  background: #163e4240;
+  flex: 1;
+}
+.machine:has(.scream-start) .santa { width: min(70vw, 34svh, 340px); }
+@media (max-height: 675px) {
+  .machine:has(.scream-start) .santa { width: min(54vw, 25svh); }
+  .machine:has(.scream-start) h1 { font-size: min(15vw, 12svh); }
+  main:has(.scream-start) { padding-block: 1rem 2rem; }
+}

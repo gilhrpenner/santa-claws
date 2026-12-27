@@ -8,6 +8,7 @@ import { useVoice, type CreateVoice } from "./game/useVoice";
 import { createVoiceController } from "./voice";
 import { voiceToken } from "./voice/token";
 
+const ScreamOff = lazy(() => import("./game/ScreamOff"));
 const VoiceDemo = lazy(() => import("./voice/Demo"));
 const SoloGame = lazy(() => import("./game/SoloGame").then((m) => ({ default: m.SoloGame })));
 const YellDemo = lazy(() => import("./game/YellDemo").then((m) => ({ default: m.YellDemo })));
@@ -15,7 +16,8 @@ const YellDemo = lazy(() => import("./game/YellDemo").then((m) => ({ default: m.
 type Play = { game: SoloRun; shared: boolean; setup: boolean };
 
 export default function App({ connection }: { connection?: Connection }) {
-  const { nickname, live } = usePile(connection);
+  const [rooms, setRooms] = useState(() => new URLSearchParams(location.search).has("room"));
+  const { nickname, live } = usePile(rooms ? undefined : connection);
   const [play, setPlay] = useState<Play>();
   const [, redraw] = useReducer((n) => n + 1, 0);
   const [Scene] = useState(() => chooseScene(location.search));
@@ -31,7 +33,7 @@ export default function App({ connection }: { connection?: Connection }) {
   });
 
   useEffect(() => {
-    if (!live || !connection || play || location.search.includes("demo=")) return;
+    if (!live || !connection || play || rooms || location.search.includes("demo=")) return;
     try {
       const resume = sessionStorage.getItem("santa-claws.resume");
       sessionStorage.removeItem("santa-claws.resume");
@@ -45,7 +47,7 @@ export default function App({ connection }: { connection?: Connection }) {
     } catch {
       /* Manual start still resumes the server run. */
     }
-  }, [connection, live, play]);
+  }, [connection, live, play, rooms]);
 
   useEffect(() => {
     if (!play?.shared || play.setup) return;
@@ -111,6 +113,17 @@ export default function App({ connection }: { connection?: Connection }) {
         <YellDemo createVoice={createVoice} />
       </Suspense>
     );
+  if (rooms)
+    return (
+      <Suspense fallback={<main role="status">Opening Scream-Off…</main>}>
+        <ScreamOff
+          connection={connection}
+          Scene={Scene}
+          createVoice={createVoice}
+          back={() => setRooms(false)}
+        />
+      </Suspense>
+    );
   if (play && !play.setup) {
     return (
       <Suspense fallback={<main role="status">Unwrapping…</main>}>
@@ -135,6 +148,7 @@ export default function App({ connection }: { connection?: Connection }) {
       setup={!!play?.setup}
       voice={voice}
       start={start}
+      rooms={() => setRooms(true)}
     />
   );
 }

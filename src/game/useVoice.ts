@@ -1,20 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { VoiceController, VoiceHandlers, VoiceStatus } from "../../shared/contract";
+import type { VoiceController, VoiceHandlers, VoiceStatus, Word } from "../../shared/contract";
 
 const calibration = ["room", "whisper", "talk", "scream"] as const;
 
-export type CreateVoice = (handlers: VoiceHandlers) => VoiceController;
+type Controller = VoiceController & { rejectWord?: (yell: number, word: Word) => void };
+export type CreateVoice = (handlers: VoiceHandlers) => Controller;
 
 /** The caller owns the mic choice. Opening a page never opens a microphone. */
 export function useVoice(
   create: CreateVoice | undefined,
   turnId: string | undefined,
   handlers: Pick<VoiceHandlers, "onMeter" | "onEvent">,
+  followUpGrab = true,
 ) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [cal, setCal] = useState(0);
   const [sampling, setSampling] = useState(false);
-  const controller = useRef<VoiceController | null>(null);
+  const controller = useRef<Controller | null>(null);
   const latest = useRef(handlers);
   useLayoutEffect(() => {
     latest.current = handlers;
@@ -61,9 +63,9 @@ export function useVoice(
   useEffect(() => {
     const voice = controller.current;
     if (!voice || !turnId || status !== "ready") return;
-    voice.beginTurn({ turnId, followUpGrab: true });
+    voice.beginTurn({ turnId, followUpGrab });
     return () => voice.endTurn();
-  }, [status, turnId]);
+  }, [status, turnId, followUpGrab]);
 
   function release() {
     const voice = controller.current;
@@ -89,5 +91,17 @@ export function useVoice(
       : status === "idle" || status === "ready"
         ? "Yell"
         : status;
-  return { status, failed, start, stop, label, sampling, skip: () => setStatus("ready") };
+  function rejectWord(yell: number, word: Word) {
+    controller.current?.rejectWord?.(yell, word);
+  }
+  return {
+    status,
+    failed,
+    start,
+    stop,
+    label,
+    sampling,
+    rejectWord,
+    skip: () => setStatus("ready"),
+  };
 }

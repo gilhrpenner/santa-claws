@@ -12,15 +12,33 @@ type Props = {
   setup: boolean;
   voice: ReturnType<typeof useVoice>;
   start: (yell: boolean) => void;
+  rooms: () => void;
 };
 
-export function Start({ connection, nickname, live, dimensional, setup, voice, start }: Props) {
+export function Start({
+  connection,
+  nickname,
+  live,
+  dimensional,
+  setup,
+  voice,
+  start,
+  rooms,
+}: Props) {
   const [board, setBoard] = useState(false);
   return (
     <main>
       <section className="machine" aria-labelledby="title">
         <img className="santa" alt="" src={santa} />
         <h1 id="title">Santa Claws</h1>
+        {!setup && (
+          <>
+            <button className="scream-start" onClick={rooms}>
+              Scream-Off <small>2–4 friends</small>
+            </button>
+            <span className="solo-label">Solo</span>
+          </>
+        )}
         <div className="choices">
           {setup ? (
             <button

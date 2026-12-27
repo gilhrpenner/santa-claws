@@ -15,6 +15,7 @@ type Props = {
   hint?: ReactNode;
   locked?: boolean;
   skip?: () => void;
+  player?: number;
 };
 
 function command(code: string): Word | undefined {
@@ -25,7 +26,7 @@ function command(code: string): Word | undefined {
   if (code === "Space") return "grab";
 }
 
-export function Controls({ input, getState, hint, locked, skip }: Props) {
+export function Controls({ input, getState, hint, locked, skip, player = 0 }: Props) {
   const [side, setSide] = useState<Direction>();
   const root = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
@@ -65,11 +66,13 @@ export function Controls({ input, getState, hint, locked, skip }: Props) {
     active.current = { word, source, yell, timer: window.setInterval(hold, 500) };
   }
 
-  useEffect(() => {
+  // A key can arrive on the first painted frame, including after the
+  // WebGL boundary switches to the flat view.
+  useLayoutEffect(() => {
     function down(e: KeyboardEvent) {
       if (e.metaKey || e.altKey || e.ctrlKey) return;
       const word = command(e.code);
-      if (!word) return;
+      if (!word || (word === "grab" && player !== 0)) return;
       if (
         e.code === "Space" &&
         e.target instanceof HTMLButtonElement &&
@@ -98,7 +101,7 @@ export function Controls({ input, getState, hint, locked, skip }: Props) {
       document.removeEventListener("visibilitychange", cancel);
       cancel();
     };
-  }, [locked, skip]);
+  }, [locked, skip, player]);
 
   function direction(word: Direction) {
     const source = (e: PointerEvent) => "pointer" + e.pointerId;
@@ -139,7 +142,7 @@ export function Controls({ input, getState, hint, locked, skip }: Props) {
 
   return (
     <div className="controls" ref={root} onContextMenu={(e) => e.preventDefault()}>
-      <Meters getState={getState} />
+      <Meters getState={getState} player={player} />
       <div className="pad">
         <div className="dpad">
           {direction("forward")}
@@ -147,16 +150,20 @@ export function Controls({ input, getState, hint, locked, skip }: Props) {
           {direction("right")}
           {direction("back")}
         </div>
-        <button
-          className="grab"
-          aria-label={skip ? "Skip" : "Grab"}
-          disabled={locked && !skip}
-          type="button"
-          onClick={skip ?? (() => press("grab", "button"))}
-        >
-          {skip ? "Skip" : "Grab"}
-          <kbd>Space</kbd>
-        </button>
+        {player !== 0 ? (
+          <div className="shove-call">Shove!</div>
+        ) : (
+          <button
+            className="grab"
+            aria-label={skip ? "Skip" : "Grab"}
+            disabled={locked && !skip}
+            type="button"
+            onClick={skip ?? (() => press("grab", "button"))}
+          >
+            {skip ? "Skip" : "Grab"}
+            <kbd>Space</kbd>
+          </button>
+        )}
       </div>
       <div className="pad-hint">
         {locked
@@ -169,7 +176,7 @@ export function Controls({ input, getState, hint, locked, skip }: Props) {
   );
 }
 
-function Meters({ getState }: Pick<Props, "getState">) {
+function Meters({ getState, player = 0 }: Pick<Props, "getState" | "player">) {
   const charge = useRef<HTMLSpanElement>(null);
   const breath = useRef<HTMLSpanElement>(null);
   const grip = useRef<HTMLElement>(null);
@@ -177,7 +184,7 @@ function Meters({ getState }: Pick<Props, "getState">) {
     let frame: number;
     function update() {
       const s = getState();
-      const p = s.players[0];
+      const p = s.players[player];
       if (charge.current) charge.current.style.transform = "scaleX(" + p.charge + ")";
       if (breath.current) breath.current.style.transform = "scaleX(" + p.breath + ")";
       const percent = Math.round(s.grip * 100) + "%";

@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { outcome, product, tier, toy } from "./values";
+import * as room from "./roomValues";
+import { input, outcome, product, tier, toy } from "./values";
 
 export default defineSchema({
   players: defineTable({
@@ -37,7 +38,36 @@ export default defineSchema({
     .index("by_player_sample_status", ["player", "sample", "status"])
     .index("by_sample_status_haul", ["sample", "status", "haul"])
     .index("by_sample_status_day_haul", ["sample", "status", "day", "haul"]),
+  rooms: defineTable({
+    code: v.string(),
+    status: room.status,
+    host: v.number(),
+    // At most four seats. Positions stay fixed throughout a match.
+    seats: v.array(
+      v.object({
+        ...room.seat.fields,
+        player: v.id("players"),
+        seen: v.number(),
+      }),
+    ),
+    schedule: v.array(v.number()),
+    index: v.number(),
+    turnId: v.optional(v.id("turns")),
+    activeAt: v.number(),
+  }).index("by_code", ["code"]),
+  inputs: defineTable({
+    turn: v.id("turns"),
+    bucket: v.number(),
+    value: input,
+  })
+    .index("by_turn_bucket", ["turn", "bucket"])
+    .index("by_turn_player_seq", ["turn", "value.player", "value.seq"]),
   turns: defineTable({
+    roomId: v.optional(v.id("rooms")),
+    order: v.optional(v.array(v.number())),
+    members: v.optional(v.array(v.union(v.id("players"), v.null()))),
+    roomResult: v.optional(room.result),
+    revealed: v.optional(v.boolean()),
     machine: v.string(),
     pilot: v.id("players"),
     runId: v.optional(v.id("runs")),

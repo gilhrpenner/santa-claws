@@ -1,19 +1,12 @@
-import { ErrorBoundary } from "@sentry/react";
-import { Suspense, useEffect, useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
-import { FlatScene } from "./FlatScene";
+import { cash } from "./money";
+import { Playfield } from "./Playfield";
 import { Controls } from "./Controls";
 import type { SoloRun } from "./solo";
 import { Feed } from "./Community";
 import type { Live } from "./convex";
 import "./game.css";
-
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 0,
-});
-const cash = (cents: number) => dollars.format(cents / 100);
 
 type Props = {
   back: () => void;
@@ -43,7 +36,6 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
 
   const { phase, getState, offer, summary, busy, retry } = game;
   const { prize } = getState();
-  const flat = <FlatScene getState={getState} />;
   const message = {
     aiming: "",
     risking: "",
@@ -70,7 +62,12 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
           <small>Canes</small>
           <span>
             <svg width="18" height="24" viewBox="0 0 22 28" aria-hidden="true">
-              <path d="M3 8 Q5-2 15 4 Q20 7 15 14 L8 26" stroke="#fff9e9" strokeWidth="6" fill="none" />
+              <path
+                d="M3 8 Q5-2 15 4 Q20 7 15 14 L8 26"
+                stroke="#fff9e9"
+                strokeWidth="6"
+                fill="none"
+              />
               <path
                 d="M3 8 Q5-2 15 4 Q20 7 15 14 L8 26"
                 stroke="#ff5355"
@@ -93,17 +90,11 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
           {cash(game.haul)}
         </span>
       </header>
-      <div className="playfield">
-        {dimensional ? (
-          <ErrorBoundary fallback={flat} onError={() => setSceneFailed(true)}>
-            <Suspense fallback={flat}>
-              <Scene getState={getState} quality={window.matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high"} />
-            </Suspense>
-          </ErrorBoundary>
-        ) : (
-          flat
-        )}
-      </div>
+      <Playfield
+        Scene={dimensional ? Scene : undefined}
+        getState={getState}
+        failed={() => setSceneFailed(true)}
+      />
       <div className="dock">
         <div role="status" className="notice">
           {message}
@@ -116,8 +107,15 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
             locked={game.inFlight}
             skip={game.canSkip ? game.skip : undefined}
             getState={getState}
-            hint={micOff ? "Mic off · Use keys or touch" : game.risk ? "One free try · Catch the glowing box!" :
-              listening ? "Yell to steer · Grab to drop" : undefined}
+            hint={
+              micOff
+                ? "Mic off · Use keys or touch"
+                : game.risk
+                  ? "One free try · Catch the glowing box!"
+                  : listening
+                    ? "Yell to steer · Grab to drop"
+                    : undefined
+            }
           />
         )}
       </div>
