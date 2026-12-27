@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+  <defs>
+    <g id="fir">
+      <path fill="currentColor" d="M0 0l-39 72h18l-39 61h27l-43 63q76 14 152 0l-43-63h27L21 72h18Z"/>
+      <path fill="#fffdf2" d="M0 0l-24 44 17-7 10 10 9-12 12 9Z"/>
+    </g>
+    <g id="grove">
+      <use href="#fir" transform="translate(87 30) scale(.92)" color="#87cfc6"/>
+      <use href="#fir" transform="translate(196 94) scale(.64)" color="#87cfc6"/>
+      <use href="#fir" transform="translate(280 153) scale(.48)" color="#87cfc6"/>
+      <use href="#fir" transform="translate(335 169) scale(.44)" color="#a9dad0"/>
+      <use href="#fir" transform="translate(40 71)" color="#39867b"/>
+      <use href="#fir" transform="translate(139 116) scale(.78)" color="#56a69b"/>
+      <use href="#fir" transform="translate(224 158) scale(.52)" color="#39867b"/>
+    </g>
+  </defs>
+  <use href="#grove"/>
+  <use href="#grove" transform="translate(1440 5) scale(-1 1)"/>
+  <path fill="#ccece5" d="M0 201Q256 199 571 272L909 259Q1270 187 1440 189V320H0Z"/>
+  <path fill="#fffdf2" d="M0 217Q202 200 489 260T1020 254Q1191 226 1440 213V320H0Z"/>
+</svg>
