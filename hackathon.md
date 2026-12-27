@@ -8,16 +8,17 @@
 - **Frontend:** Cloudflare Workers static assets
 - **Convex deployment:** https://tame-hornet-614.convex.cloud
 - **Components:** @convex-dev/rate-limiter
-- **Partner stack:** convex, sentry
+- **Partner stack:** convex, sentry, assemblyai
 - **Convex features:** queries, realtime queries, mutations, internal functions, actions, scheduled functions, indexes, registered component
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-27T01:01:56Z
-- **Last updated:** 2026-12-27T04:05:32Z
+- **Last updated:** 2026-12-27T04:24:09Z
 
 ## Partner evidence
 
 - **Convex:** shared pile, runs, scores, live rooms and rate limits (`convex/turns.ts`, `convex/slots.ts`, `convex/rooms.ts`, `convex/roomInputs.ts`)
+- **AssemblyAI:** live recognition of five yelled commands over streaming, with short-lived tokens minted on the server (`src/voice/assembly.ts`, `src/voice/matcher.ts`, `convex/voice.ts`)
 - **Sentry:** browser error capture with personal data stripped, plus source maps (`src/instrument.ts`, `src/main.tsx`, `vite.config.ts`)
 
 ## Log
@@ -50,3 +51,11 @@ chute, where a cheerful Santa grabs presents with both arms and his long hat.
 All of it is built in code with Three.js. A flat view remains for devices
 without WebGL. The game went live on Cloudflare with a production Convex
 backend and sample prizes.
+
+### 2026-12-27 - voice and sound
+Connected the live game to AssemblyAI streaming. In a test with 32 clips from
+computer voices on the live site, 31 gave the right result, with a median of
+0.44 seconds from yell to command and no false grabs. Command hints and a few
+known mishearings fixed most early misses (`src/voice/words.ts`). Real people
+yelling has not been tested yet. Added music and effects made in code, kept
+silent while a microphone is listening (`src/sound/`).

@@ -30,7 +30,7 @@ export default function VoiceDemo({ connection }: { connection?: Connection }) {
   const [local, setLocal] = useState(false);
   const [endpointMs, setEndpoint] = useState(700);
   const [noise, setNoise] = useState(false);
-  const [keyterms, setKeyterms] = useState(false);
+  const [keyterms, setKeyterms] = useState(true);
   const [noContext, setNoContext] = useState(false);
   const [pilot, setPilot] = useState(true);
   const [meter, setMeter] = useState<VoiceMeter>(quiet);

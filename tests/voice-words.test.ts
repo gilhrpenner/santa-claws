@@ -31,3 +31,12 @@ test("matches all four directions after a short lead-in, including depth clips a
     "I look forward to it", "way back", "for", "four", "bag", "background", "forwarding",
   ]) expect(commands(speech)).toEqual([]);
 });
+
+test("accepts known mishearings only as a lone finished yell", () => {
+  expect(commands("Leave.")).toEqual(["left"]);
+  expect(commands("Let!")).toEqual(["left"]);
+  expect(commands("Riot.")).toEqual(["right"]);
+  expect(commands("Leave", false)).toEqual([]);
+  for (const speech of ["leave me", "let's go", "go let", "leave grab", "constructor"])
+    expect(commands(speech)).toEqual([]);
+});
