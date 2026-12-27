@@ -1,0 +1,91 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { VoiceController, VoiceHandlers, VoiceStatus } from "../../shared/contract";
+
+const calibration = ["room", "whisper", "talk", "scream"] as const;
+
+export type CreateVoice = (handlers: VoiceHandlers) => VoiceController;
+
+/** The caller owns the mic choice. Opening a page never opens a microphone. */
+export function useVoice(
+  create: CreateVoice | undefined,
+  turnId: string | undefined,
+  handlers: Pick<VoiceHandlers, "onMeter" | "onEvent">,
+) {
+  const [status, setStatus] = useState<VoiceStatus>("idle");
+  const [cal, setCal] = useState(0);
+  const [sampling, setSampling] = useState(false);
+  const controller = useRef<VoiceController | null>(null);
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  }, [handlers]);
+  const failed = status === "denied" || status === "refused" || status === "failed";
+
+  async function sample(voice: VoiceController) {
+    setSampling(true);
+    try {
+      await voice.calibrate(calibration[cal]);
+      setCal((n) => n + 1);
+    } catch {
+      if (voice === controller.current) setStatus("failed");
+    } finally {
+      setSampling(false);
+    }
+  }
+
+  function start() {
+    if (controller.current && status === "calibrating" && cal < calibration.length) {
+      void sample(controller.current);
+      return;
+    }
+    if (!create || controller.current) return;
+    setCal(0);
+    const voice = create({
+      onEvent: (event) => {
+        if (voice === controller.current) latest.current.onEvent(event);
+      },
+      onMeter: (meter) => {
+        if (voice === controller.current) latest.current.onMeter(meter);
+      },
+      onStatus: (value) => {
+        if (voice === controller.current) setStatus(value);
+      },
+    });
+    controller.current = voice;
+    setStatus("asking");
+    void voice.start().catch(() => {
+      if (controller.current === voice) setStatus("failed");
+    });
+  }
+
+  useEffect(() => {
+    const voice = controller.current;
+    if (!voice || !turnId || status !== "ready") return;
+    voice.beginTurn({ turnId, followUpGrab: true });
+    return () => voice.endTurn();
+  }, [status, turnId]);
+
+  useEffect(() => {
+    if (failed) {
+      void controller.current?.stop();
+      controller.current = null;
+    }
+  }, [failed]);
+
+  useEffect(
+    () => () => {
+      void controller.current?.stop();
+      controller.current = null;
+    },
+    [],
+  );
+
+  const label = failed
+    ? "Mic off · Retry"
+    : status === "calibrating" && cal < calibration.length
+      ? "Calibrate " + calibration[cal]
+      : status === "idle" || status === "ready"
+        ? "Yell"
+        : status;
+  return { status, failed, start, label, sampling };
+}

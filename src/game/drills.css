@@ -1,0 +1,113 @@
+.lab .scoreboard {
+  grid-template-columns: auto 1fr auto;
+  text-align: center;
+  gap: 6px;
+  font-size: clamp(20px, 4svh, 30px);
+}
+.lab .scoreboard small {
+  display: block;
+  color: #c6e9db;
+  font:
+    900 0.8rem Nunito,
+    sans-serif;
+}
+.lab .scoreboard button:not(.back),
+.lab .sources button {
+  font-size: 17px;
+  color: var(--night);
+  padding: 0.55em;
+}
+.lab .home {
+  font-size: 36px;
+  margin: 0;
+  padding: 0 12px;
+  text-decoration: none;
+}
+.lab .sources {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.lab .sources button[aria-pressed="true"] {
+  background: #46c6ad;
+  box-shadow: none;
+}
+.drill-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 6px;
+  padding: 4px 0 6px;
+}
+.drill-picker button {
+  flex: auto;
+  font-size: clamp(17px, 2.6svh, 22px);
+  padding: 0.42em 0.5em;
+}
+.drill-picker small {
+  font:
+    900 13px Nunito,
+    sans-serif;
+}
+.drill-picker button:disabled {
+  cursor: default;
+  background: #d2e8dc;
+  box-shadow: 0 4px var(--night);
+}
+.lab .pad-hint span {
+  text-transform: capitalize;
+}
+.results.reward {
+  width: min(92%, 520px);
+  padding: 12px;
+  max-height: 91svh;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.results table {
+  border-collapse: collapse;
+  font-size: clamp(11px, min(3vw, 2.4svh), 16px);
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.results tr:nth-child(even) {
+  background: #d9efea;
+}
+.results :is(th, td) {
+  padding: 0.35em 0.1em;
+  white-space: nowrap;
+}
+.results :is(th, td):first-child {
+  text-align: left;
+  padding-left: 5px;
+}
+.results div {
+  display: flex;
+  gap: 12px;
+  margin: 10px 0;
+}
+.results button {
+  font-size: 20px;
+  width: auto;
+  padding: 0.5em 0.65em;
+}
+.results.reward p {
+  font-size: 13px;
+  margin: 10px 8px 0;
+}
+@media (max-height: 600px) {
+  .lab .sources {
+    margin: 0;
+    font-size: 14px;
+  }
+  .lab .pad-hint {
+    display: block;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+  .results :is(th, td) {
+    padding: 0.15em 0;
+  }
+}

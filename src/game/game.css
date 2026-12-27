@@ -1,0 +1,350 @@
+.arcade {
+  --night: #163e42;
+  --gold: #ffcf4b;
+  --cream: #fffcf0;
+  --cherry: #ea3e4d;
+  --arcade-font: "Lilita One", sans-serif;
+  height: 100dvh;
+  min-height: 0;
+  padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom));
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: clamp(5px, 1.3vh, 16px);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  font-weight: 850;
+}
+
+.arcade button {
+  min-width: 0;
+  touch-action: none;
+  padding: 0.42em 1em;
+}
+.arcade button:focus-visible {
+  outline: 4px solid #c4293d;
+  outline-offset: 4px;
+}
+.arcade button:disabled {
+  opacity: 0.65;
+}
+.scoreboard,
+.dock,
+.reward {
+  position: relative;
+  z-index: 1;
+}
+.scoreboard,
+.controls,
+.reward,
+.notice:not(:empty) {
+  border: 3px solid var(--night);
+  border-radius: 26px;
+  box-shadow:
+    0 4px 0 #11363d,
+    0 8px 0 #163e4224;
+  background: var(--cream);
+}
+.scoreboard {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  align-items: center;
+  justify-content: center;
+  width: min(540px, 94%);
+  padding: 5px 12px;
+  box-sizing: border-box;
+  border-radius: 40px;
+  font: clamp(22px, 4svh, 32px)/1.1 var(--arcade-font);
+  background: var(--night);
+  color: var(--cream);
+  border-color: var(--cream);
+}
+.arcade .back {
+  width: 42px;
+  height: 42px;
+  padding: 0 0 4px;
+  color: var(--night);
+  font:
+    900 40px/1 Nunito,
+    sans-serif;
+}
+.score {
+  text-align: center;
+  display: grid;
+  gap: 1px;
+}
+.score span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+}
+.score small,
+.kicker {
+  font:
+    1000 0.75rem/1.2 Nunito,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.score small {
+  color: #b4e7dd;
+}
+.time {
+  background: var(--gold);
+  color: var(--night);
+  border: 3px solid var(--cream);
+  min-width: 2.4em;
+  text-align: center;
+  padding: 0.3em 0;
+  border-radius: 20px;
+}
+.hurry {
+  color: white;
+  background: #b72739;
+}
+.playfield {
+  width: min(100%, 1100px);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / 100%;
+}
+.flat-machine {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 0 #18394122);
+}
+.dimensional .playfield {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+.dock {
+  width: min(530px, 96%);
+  min-height: clamp(132px, 20svh, 166px);
+  display: grid;
+  align-items: center;
+}
+.notice:not(:empty),
+.arcade .voice-start {
+  padding: 0.35em 0.8em;
+  font: clamp(20px, 3.2vh, 30px)/1.1 var(--arcade-font);
+  justify-self: center;
+  text-align: center;
+}
+.notice:empty {
+  display: none;
+}
+.arcade .voice-start {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  font-size: 17px;
+}
+.controls {
+  padding: 10px 16px 8px;
+}
+.pad,
+.meters {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: clamp(6px, 2vw, 16px);
+}
+.arcade .pad button {
+  padding: 0;
+  height: clamp(54px, 8svh, 78px);
+  gap: 0.25em;
+}
+.pad .push {
+  background: #43c2b1;
+  box-shadow:
+    inset 0 4px #84e9d8,
+    0 5px var(--night);
+}
+.pad .push[aria-pressed="true"] {
+  transform: translateY(4px);
+  box-shadow: 0 1px var(--night);
+  background: #26a594;
+}
+.right {
+  flex-direction: row-reverse;
+}
+.right svg {
+  transform: rotate(180deg);
+}
+.pad .grab,
+.arcade .feed {
+  background: #e33745;
+  color: white;
+  box-shadow:
+    inset 0 4px #ff8582,
+    0 5px var(--night);
+}
+.pad .grab {
+  flex-direction: column;
+  gap: 0;
+  text-transform: uppercase;
+}
+.pad kbd {
+  font:
+    1000 0.8rem/1.1 Nunito,
+    sans-serif;
+  text-transform: uppercase;
+}
+.pad-hint {
+  text-align: center;
+  margin-top: 11px;
+  font-size: clamp(13px, 1.9svh, 16px);
+}
+.meters {
+  margin-bottom: 8px;
+  text-align: center;
+  font-size: 13px;
+  align-items: center;
+}
+.meters b {
+  display: inline-block;
+  min-width: 2.4em;
+  font: 20px/1 var(--arcade-font);
+}
+.gauge {
+  display: block;
+  border: 2px solid var(--night);
+  height: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e1ebdc;
+  position: relative;
+}
+.gauge > span {
+  display: block;
+  background: #22b7a6;
+  height: 100%;
+  transform-origin: left;
+}
+.charge > span {
+  background: #ffad21;
+}
+.charge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    transparent 12%,
+    var(--night) 12% 14%,
+    transparent 14% 23%,
+    var(--night) 23% 25%,
+    transparent 25% 35%,
+    var(--night) 35% 37%,
+    transparent 37%
+  );
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #092d3da6;
+  z-index: 3;
+}
+.reward {
+  width: min(85%, 400px);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  padding: clamp(16px, 4svh, 36px) 16px;
+  text-align: center;
+  box-shadow:
+    0 5px var(--night),
+    inset 0 0 0 6px #ffcf4b;
+}
+.reward h2 {
+  font: clamp(32px, 6svh, 50px)/1 var(--arcade-font);
+  margin: 10px 0;
+}
+.reward strong {
+  font: clamp(40px, 8svh, 68px)/1 var(--arcade-font);
+  color: #c42b39;
+  margin-bottom: 16px;
+}
+.reward p {
+  margin: 16px auto 5px;
+  font-size: clamp(14px, 2.25svh, 18px);
+}
+.reward button {
+  width: 85%;
+}
+.reward .or {
+  margin: 10px 0 5px;
+}
+@media (max-width: 520px) {
+  .arcade {
+    padding-inline: 3px;
+  }
+  .controls {
+    padding-inline: 10px;
+  }
+  .scoreboard {
+    padding-inline: 6px;
+    width: 96%;
+  }
+  .pad .push kbd {
+    display: none;
+  }
+}
+@media (max-height: 600px) {
+  .arcade {
+    gap: 4px;
+    padding-block: 4px 8px;
+  }
+  .dock {
+    min-height: 88px;
+  }
+  .arcade .pad button {
+    height: 42px;
+  }
+  .pad-hint,
+  .pad kbd {
+    display: none;
+  }
+  .scoreboard {
+    font-size: 19px;
+    padding-block: 0;
+  }
+  .score small {
+    font-size: 10px;
+  }
+  .controls {
+    padding: 3px 10px 8px;
+  }
+  .meters {
+    margin-bottom: 3px;
+    font-size: 12px;
+  }
+  .reward {
+    padding-block: 12px;
+  }
+  .reward h2,
+  .reward p,
+  .reward strong {
+    margin: 4px 0;
+  }
+  .reward button {
+    padding: 0.25em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arcade *,
+  .arcade *::before,
+  .arcade *::after {
+    animation: none;
+    transition: none;
+  }
+  .arcade button:active,
+  .arcade .push[aria-pressed="true"] {
+    transform: none;
+  }
+}
