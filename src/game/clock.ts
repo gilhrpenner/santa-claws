@@ -1,5 +1,12 @@
 import { TICKS_PER_SECOND, type Control, type Input, type YellEvent } from "../../shared/contract";
-import { initialState, runToTick, sceneFields, step, type Round, type SimState } from "../../shared/sim";
+import {
+  initialState,
+  runToTick,
+  sceneFields,
+  step,
+  type Round,
+  type SimState,
+} from "../../shared/sim";
 
 /** Advance to the input timestamp as well as on animation frames. This keeps
  * release timing exact even if a browser skips several consecutive frames. */
@@ -25,7 +32,14 @@ export class RoundClock {
     if (!this.yells.has(key) && event.kind === "hold") this.yells.set(key, this.yells.size + 1);
     const yell = this.yells.get(key);
     if (yell === undefined) return;
-    this.log.push({ ...event, yell, control, player: 0, seq: this.log.length, tick: this.state.tick });
+    this.log.push({
+      ...event,
+      yell,
+      control,
+      player: 0,
+      seq: this.log.length,
+      tick: this.state.tick,
+    });
   }
 
   advance(now: number) {
@@ -45,7 +59,16 @@ export class RoundClock {
     const fields = sceneFields(this.state);
     if (!this.state.grabbed) {
       const a = sceneFields(this.previous);
-      for (const key of ["trolleyX", "swing", "landingX", "jackpotX"] as const) {
+      for (const key of [
+        "trolleyX",
+        "trolleyZ",
+        "swingX",
+        "swingZ",
+        "landingX",
+        "landingZ",
+        "jackpotX",
+        "jackpotZ",
+      ] as const) {
         fields[key] = a[key] + (fields[key] - a[key]) * this.fraction;
       }
     }

@@ -11,11 +11,17 @@ test("keyboard drill scores ten actual grabs and leaves voice results blank", as
   for (let i = 1; i <= 10; i++) {
     await expect(page.locator(".scoreboard small")).toHaveText("Targets · " + i + "/10");
     const prompt = await page.locator(".scoreboard").innerText();
-    // Deliberately miss the first one. Use A/D to aim the rest.
+    // Deliberately miss the first one. Use WASD to aim the rest.
     if (i !== 1 && !prompt.includes("centre")) {
-      const key = prompt.includes("left") ? "a" : "d";
+      const key = prompt.includes("left")
+        ? "a"
+        : prompt.includes("right")
+          ? "d"
+          : prompt.includes("forward")
+            ? "w"
+            : "s";
       await page.keyboard.down(key);
-      await skip(283);
+      await skip(key === "w" || key === "s" ? 300 : 250);
       await page.keyboard.up(key);
       await skip(1150);
     }

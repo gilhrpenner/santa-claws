@@ -51,9 +51,12 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
     aiming: "",
     risking: "",
     plunging: "",
+    grabbing: "",
     lifting: "",
+    carrying: "",
+    dropping: "",
     unwrapping: game.risk && prize ? prize.name + " · " + cash(prize.cents) : "Unwrapping…",
-    slipped: getState().targetSlot === null ? "Missed!" : "Slipped!",
+    slipped: !game.risk && getState().targetSlot === null ? "Missed!" : "Slipped!",
     coal: "Coal!",
     snatched: "Snatched! Cane refunded",
     deciding: "",
@@ -63,7 +66,7 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
   return (
     <main className={"arcade" + (Scene ? " dimensional" : "")} data-phase={phase}>
       <header className="scoreboard">
-        <button type="button" onClick={back} aria-label="Back" className="back">
+        <button type="button" onClick={back} aria-label="Back to start" className="back">
           ‹
         </button>
         <span className="score">
@@ -113,10 +116,12 @@ export function SoloGame({ back, Scene, service, createVoice }: Props) {
             {voice.label}
           </button>
         )}
-        {game.active && (
+        {(game.active || game.inFlight) && (
           <Controls
             key={game.turnId}
             input={game.input}
+            locked={game.inFlight}
+            skip={game.canSkip ? game.skip : undefined}
             getState={getState}
             hint={game.risk ? "One free try · Catch the glowing box!" : undefined}
           />

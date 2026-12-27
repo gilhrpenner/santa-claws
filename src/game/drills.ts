@@ -1,5 +1,5 @@
 import {
-  SLOT_TIER,
+  SLOTS,
   type Control,
   type SceneState,
   type VoiceMeter,
@@ -10,7 +10,7 @@ import { evaluateLanding } from "../../shared/sim";
 import { RoundClock } from "./clock";
 
 export const drills = {
-  words: { name: "Words", count: 60 },
+  words: { name: "Words", count: 50 },
   levels: { name: "Levels", count: 15 },
   combo: { name: "Left + grab", count: 10 },
   targets: { name: "Targets", count: 10 },
@@ -28,8 +28,9 @@ export type Score = {
 };
 
 const levels = ["quiet", "whisper", "talk", "scream"] as const;
-const commands = ["left", "right", "grab"] as const;
-const targetOrder = [1, 5, 3, 5, 1, 3, 1, 5, 3, 1];
+const commands = ["left", "right", "forward", "back", "grab"] as const;
+const targetOrder = [6, 2, 7, 8, 10, 2, 8, 10, 7, 6];
+export const drillTargets = new Set(targetOrder);
 
 /** One numbered prompt. Only timing, command correctness and meter buckets
  * leave this object. No microphone data or transcripts are ever stored. */
@@ -65,15 +66,16 @@ export class Trial {
       now,
     );
     this.target = targetOrder[index % 10];
-    this.expected = commands[index % 3];
+    this.expected = commands[index % commands.length];
     this.level = drill === "levels" ? levels[1 + (index % 3)] : index % 2 ? "scream" : "talk";
-    const side = this.target === 1 ? "left" : this.target === 5 ? "right" : "centre";
+    const { x, z } = SLOTS[this.target];
+    const side = x < 0 ? "left" : x > 0 ? "right" : z < 0 ? "forward" : z > 0 ? "back" : "centre";
     this.prompt = this.aiming
       ? "Land on " + side
       : drill === "combo"
         ? "Hold LEFT, then GRAB"
         : drill === "levels"
-          ? this.level + " · LEFT"
+          ? this.level + " · " + this.expected.toUpperCase()
           : (control === "voice" ? this.level + " · " : "") + this.expected.toUpperCase();
   }
 
@@ -131,7 +133,9 @@ export class Trial {
           ? this.firstFrame - this.firstSignal
           : undefined,
       wordMs:
-        this.firstWord !== undefined && this.held !== undefined ? this.firstWord - this.held : undefined,
+        this.firstWord !== undefined && this.held !== undefined
+          ? this.firstWord - this.held
+          : undefined,
       falseGrab: this.drill === "words" && this.expected !== "grab" ? grab >= 0 : undefined,
     };
     this.doneAt = now;
@@ -146,7 +150,8 @@ export class Trial {
       progress: done
         ? Math.min(1, (performance.now() - this.doneAt!) / 420)
         : this.clock.state.tick / 300,
-      slots: SLOT_TIER.map((tier) => ({ tier, filled: true })),
+      holding: false,
+      slots: SLOTS.map(({ tier }) => ({ tier, filled: true })),
       prize: null,
       targetSlot: done ? evaluateLanding(this.clock.state).slot : null,
     };
@@ -193,7 +198,9 @@ export function scoreRows(scores: Score[]) {
         control === "voice" ? accuracy(words.filter((s) => s.level === label)) : "—",
       ),
       accuracy(pick("combo")),
-      directions.length ? directions.filter((s) => s.falseGrab).length + "/" + directions.length : "—",
+      directions.length
+        ? directions.filter((s) => s.falseGrab).length + "/" + directions.length
+        : "—",
       timing(words, "wordMs"),
       accuracy(pick("levels")),
       accuracy(pick("targets")),

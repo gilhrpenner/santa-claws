@@ -1,7 +1,8 @@
 // Shared shapes for the simulation, voice, game and 3D code. Change with care:
 // several builders depend on it.
 
-export type Word = "left" | "right" | "grab";
+export type Direction = "left" | "right" | "forward" | "back";
+export type Word = Direction | "grab";
 export type Control = "voice" | "keys";
 
 /** What a controller (voice, keys, touch, bot) emits. The game adds tick, player and seq. */
@@ -18,12 +19,28 @@ export type Input = YellEvent & {
 };
 
 export const TICKS_PER_SECOND = 60;
-/** Trolley travel, in world units. */
-export const RAIL_HALF_WIDTH = 6;
-/** Present positions along the rail, left to right. Gold sits on both ends. */
-export const SLOT_X = [-4.5, -3, -1.5, 0, 1.5, 3, 4.5] as const;
+/** Trolley travel in world units. +x is right, +z is towards the player. */
+export const RAIL_HALF_WIDTH = 4.5;
+export const RAIL_HALF_DEPTH = 3;
 export type Tier = 1 | 2 | 3;
-export const SLOT_TIER: readonly Tier[] = [3, 2, 1, 1, 1, 2, 3];
+/** Where each grabbable present sits. Gold is in the corners. */
+export const SLOTS: readonly { x: number; z: number; tier: Tier }[] = [
+  { x: -3.4, z: -2.1, tier: 3 },
+  { x: -1.7, z: -2.1, tier: 2 },
+  { x: 0, z: -2.1, tier: 1 },
+  { x: 1.7, z: -2.1, tier: 2 },
+  { x: 3.4, z: -2.1, tier: 3 },
+  { x: -3.4, z: 0, tier: 2 },
+  { x: -1.7, z: 0, tier: 1 },
+  { x: 0, z: 0, tier: 1 },
+  { x: 1.7, z: 0, tier: 1 },
+  { x: 3.4, z: 0, tier: 2 },
+  { x: 0, z: 2.1, tier: 1 },
+  { x: 1.7, z: 2.1, tier: 2 },
+  { x: 3.4, z: 2.1, tier: 3 },
+];
+/** The prize chute, front left. Santa starts above the middle. */
+export const CHUTE = { x: -2.6, z: 2.1 } as const;
 
 export type ToyShape =
   | "mug" | "hat" | "gadget" | "plush" | "bottle"
@@ -35,7 +52,10 @@ export type Phase =
   | "attract"   // idle, start screen behind glass
   | "aiming"
   | "plunging"
-  | "lifting"   // carrying or empty
+  | "grabbing"  // arms and tuque close
+  | "lifting"   // with a present or empty
+  | "carrying"  // the trolley travels to the chute, set by trolleyX and trolleyZ
+  | "dropping"  // he lets go over the chute
   | "slipped"   // the present falls back
   | "unwrapping"
   | "deciding"  // keep or feed the claw
@@ -49,21 +69,27 @@ export type SceneState = {
   /** 0 to 1 through the current phase; 0 for open-ended phases. */
   progress: number;
   trolleyX: number;
-  /** Swing in radians. Positive means Santa hangs to the right of the trolley. */
-  swing: number;
+  trolleyZ: number;
+  /** Swing in radians. Positive X hangs to the right, positive Z towards the player. */
+  swingX: number;
+  swingZ: number;
   /** Where he would land now. */
   landingX: number;
+  landingZ: number;
+  /** True while a present is in his arms. */
+  holding: boolean;
   /** 0 to 1 chance of holding on, for the marker colour. */
   grip: number;
   /** Seat 0 is the pilot. */
-  players: { level: number; charge: number; breath: number; push: -1 | 0 | 1 }[];
+  players: { level: number; charge: number; breath: number; push: Direction | null }[];
   slots: { tier: Tier; filled: boolean }[];
   /** Slot being grabbed, if any. */
   targetSlot: number | null;
   /** Known only once unwrapped. */
   prize: Prize | null;
-  elf: { visible: boolean; /** 0 to 1 wind-up before a shove. */ windup: number; dir: -1 | 1 };
+  elf: { visible: boolean; /** 0 to 1 wind-up before a shove. */ windup: number; dir: Direction };
   jackpotX: number;
+  jackpotZ: number;
 };
 
 export type SceneQuality = "high" | "low";

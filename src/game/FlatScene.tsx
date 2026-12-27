@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { SLOT_X, SLOT_TIER, type SceneState } from "../../shared/contract";
+import { useEffect, useRef } from "react";
+import { CHUTE, SLOTS, type Direction, type SceneState } from "../../shared/contract";
 import santa from "../santa.svg";
+import { drillTargets } from "./drills";
 
-const targets = [1, 3, 5];
-const x = (world: number) => 410 + world * 58;
-const paint = ["", "#f74851", "#22bcaa", "#ffb621", "#ae72ff"];
-const ribbon = ["", "#ffda66", "#eafffb", "#fff5bd", "#fff4ad"];
+const x = (world: number) => 410 + world * 78;
+const y = (world: number) => 343 + world * 73;
+const paint = ["", "#cc9256", "url(#stripes)", "#ffb621", "#ae72ff"];
+const ribbon = ["", "#ec4455", "#fff8d8", "#fff5bd", "#fff4ad"];
+const warningAngles: Record<Direction, number> = { left: 180, right: 0, forward: -90, back: 90 };
 
 function Box({ tier }: { tier: number }) {
   const color = paint[tier];
@@ -44,29 +46,12 @@ type Props = { getState: () => SceneState; target?: number };
 
 export function FlatScene({ getState, target }: Props) {
   const svg = useRef<SVGSVGElement>(null);
-  const [height, setHeight] = useState(460);
-  const shelf = height - 89;
   const drill = target !== undefined;
-
-  useEffect(() => {
-    const el = svg.current!;
-    const resize = new ResizeObserver(
-      ([
-        {
-          contentRect: { width, height },
-        },
-      ]) => {
-        if (width) setHeight(Math.max(398, Math.min(840, Math.round((height / width) * 820))));
-      },
-    );
-    resize.observe(el);
-    return () => resize.disconnect();
-  }, []);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const find = (id: string) => svg.current!.querySelector<SVGElement>("[data-part=" + id + "]")!;
-    const [cart, rope, claw, marker, elf, warning, jackpot, guide, coal] = [
+    const [cart, rope, claw, marker, elf, warning, jackpot, pile, coal, held] = [
       "cart",
       "rope",
       "claw",
@@ -74,67 +59,87 @@ export function FlatScene({ getState, target }: Props) {
       "elf",
       "warning",
       "jackpot",
-      "guide",
+      "pile",
       "coal",
+      "held",
     ].map(find);
-    const boxes = SLOT_X.map((_, i) => find("box" + i));
-    const stands = SLOT_X.map((_, i) => find("stand" + i));
-    const place = (el: SVGElement, left: number, top: number, angle = 0) =>
-      el.setAttribute("transform", "translate(" + left + " " + top + ") rotate(" + angle + ")");
+    const boxes = SLOTS.map((_, i) => find("box" + i));
+    const wraps = [1, 2, 3, 4].map((tier) => find("wrap" + tier));
+    function place(el: SVGElement, left: number, top: number, angle = 0, scale = 1) {
+      el.setAttribute("transform", `translate(${left} ${top}) rotate(${angle}) scale(${scale})`);
+    }
+    function show(el: SVGElement, visible: boolean) {
+      el.style.visibility = visible ? "visible" : "hidden";
+    }
     let frame: number;
     function draw() {
       const s = getState();
-      const { phase, progress: p, landingX, targetSlot: slot } = s;
+      const { phase, progress: p, targetSlot: slot } = s;
       const risk = phase === "risking" || !s.slots.some((slot) => slot.filled);
       const aiming = phase === "aiming" || phase === "risking";
-      const motion = phase === "plunging" ? p * p : phase === "lifting" ? (1 - p) * (1 - p) : 0;
+      const motion =
+        phase === "plunging"
+          ? p * p
+          : phase === "grabbing"
+            ? 1
+            : phase === "lifting"
+              ? (1 - p) ** 2
+              : 0;
       const down = reduced.matches ? Math.round(motion) : motion;
-      const scale = Math.min(1.55, Math.max(1, shelf / 480));
-      const rest = Math.max(100, shelf * 0.24);
-      const reach = 108 * scale;
-      const top = rest + down * (shelf - rest - reach);
-      const left = x(landingX);
-      place(cart, x(s.trolleyX), 40);
+      const left = x(s.landingX);
+      const top = y(s.landingZ);
+      const lift = 56 * (1 - down);
+      place(cart, x(s.trolleyX), 45);
       rope.setAttribute("x1", String(x(s.trolleyX)));
       rope.setAttribute("x2", String(left));
-      rope.setAttribute("y2", String(top + 6));
-      place(claw, left, top, reduced.matches ? 0 : -s.swing * 40);
-      claw.setAttribute("transform", claw.getAttribute("transform") + " scale(" + scale + ")");
-      place(marker, left, shelf - 54);
-      guide.setAttribute("y1", String(top + reach - (shelf - 54)));
-      marker.style.visibility = aiming ? "visible" : "hidden";
-      marker.style.color = s.grip > 0.65 ? "#9affbf" : s.grip > 0.3 ? "#ffde6d" : "#ff8f7f";
-      const carrying = phase === "lifting" || phase === "slipped" || phase === "coal";
-      const drop =
-        phase === "slipped" || phase === "coal" ? (reduced.matches ? 1 : Math.min(1, p * p * 3)) : down;
-      const heldY = rest + reach + drop * (shelf - rest - reach);
-      boxes.forEach((box, i) => {
-        const held = slot === i && carrying;
-        stands[i].style.visibility = risk ? "hidden" : "visible";
-        box.style.visibility = !risk && (s.slots[i].filled || held) ? "visible" : "hidden";
-        place(box, held ? left + drop * (x(SLOT_X[i]) - left) : x(SLOT_X[i]), held ? heldY : shelf);
+      rope.setAttribute("y2", String(top - lift - 53));
+      place(claw, left, top - lift - 73, reduced.matches ? 0 : -s.swingX * 40, 0.78);
+      place(marker, left, top - 7);
+      show(marker, aiming);
+      marker.style.color = s.grip > 0.65 ? "#9affbf" : s.grip > 0 ? "#ffde6d" : "#ff8f7f";
+      show(pile, !risk);
+      boxes.forEach((box, i) => show(box, !risk && s.slots[i].filled));
+      place(jackpot, x(s.jackpotX), y(s.jackpotZ));
+      show(jackpot, risk && (aiming || phase === "plunging" || phase === "grabbing"));
+      show(coal, phase === "coal");
+      place(coal, left, top);
+      const slipping = phase === "slipped" && (risk || slot !== null);
+      const dropping = phase === "dropping";
+      const tier = slot === null ? 4 : s.slots[slot].tier;
+      show(held, s.holding || slipping || dropping);
+      wraps.forEach((wrap, i) => {
+        wrap.style.display = i + 1 === tier ? "" : "none";
       });
-      place(jackpot, x(s.jackpotX), carrying && s.grip ? heldY : shelf);
-      jackpot.style.visibility =
-        risk && phase !== "unwrapping" && phase !== "coal" ? "visible" : "hidden";
-      place(coal, left, heldY);
-      coal.style.visibility = phase === "coal" ? "visible" : "hidden";
+      const fall = reduced.matches ? 1 : Math.min(1, p * p * 2);
+      if (slipping) {
+        const origin = slot === null ? { x: s.jackpotX, z: s.jackpotZ } : SLOTS[slot];
+        place(
+          held,
+          left + (x(origin.x) - left) * fall,
+          top - lift + (y(origin.z) - top + lift) * fall,
+          20 * (1 - fall),
+        );
+      } else if (dropping) {
+        place(held, left, top - lift + lift * fall, 45 * fall, 1 - fall);
+      } else {
+        place(held, left, top - lift);
+      }
       const { visible, windup, dir } = s.elf;
-      elf.style.visibility = visible && aiming ? "visible" : "hidden";
-      place(elf, dir === 1 ? 67 : 753, shelf - 5 - windup * 54, dir * windup * 12);
+      show(elf, visible && aiming);
+      place(elf, dir === "left" ? 725 : 95, 108, 0, 0.9);
       warning.style.opacity = String(Math.min(1, windup * 3));
-      warning.setAttribute("transform", "scale(" + dir + " 1)");
+      place(warning, dir === "left" ? -77 : 77, -10, warningAngles[dir]);
       frame = requestAnimationFrame(draw);
     }
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [getState, shelf]);
+  }, [getState]);
 
   return (
     <svg
       ref={svg}
       className="flat-machine"
-      viewBox={`0 0 820 ${height}`}
+      viewBox="0 0 820 610"
       role="img"
       aria-label="2D preview"
     >
@@ -161,51 +166,54 @@ export function FlatScene({ getState, target }: Props) {
           <rect width="32" height="32" fill="#fff7db" />
           <rect width="16" height="32" fill="#ed484b" />
         </pattern>
+        <pattern
+          id="stripes"
+          width="18"
+          height="18"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(35)"
+        >
+          <rect width="18" height="18" fill="#4ee3c8" />
+          <rect width="9" height="18" fill="#0e938b" />
+        </pattern>
         <radialGradient id="glow">
           <stop stopColor="#fff6af" />
           <stop offset="1" stopColor="#ffdb6e" stopOpacity="0" />
         </radialGradient>
       </defs>
       <rect
-        x="7"
-        y="7"
-        width="806"
-        height={height - 14}
-        rx="43"
+        x="10"
+        y="10"
+        width="800"
+        height="590"
+        rx="40"
         fill="url(#frost)"
         stroke="#173f48"
+        strokeWidth="14"
+      />
+      <rect
+        x="15"
+        y="15"
+        width="790"
+        height="580"
+        rx="36"
+        fill="url(#flakes)"
+        stroke="#ea4851"
         strokeWidth="12"
       />
-      <rect x="20" y="25" width="780" height={height - 64} rx="30" fill="url(#flakes)" opacity=".34" />
-      <path
-        transform={`translate(15 ${shelf + 23})`}
-        fill="#115265"
-        opacity=".45"
-        d="M0 0V-56L44-141 80-80 117-181 174-62 230-110 340-15 503-75 568-34 629-155 694-56 739-172 790-58V0Z"
-      />
       <rect
-        x="12"
-        y="12"
-        width="796"
-        height={height - 24}
-        rx="38"
-        fill="none"
-        stroke="#ea4851"
-        strokeWidth="13"
-      />
-      <rect
-        x="21"
-        y="21"
-        width="778"
-        height={height - 42}
-        rx="30"
+        x="23"
+        y="23"
+        width="774"
+        height="564"
+        rx="28"
         fill="none"
         stroke="#ffda78"
         strokeWidth="4"
       />
       <rect
         x="42"
-        y="31"
+        y="36"
         width="736"
         height="18"
         rx="9"
@@ -213,52 +221,69 @@ export function FlatScene({ getState, target }: Props) {
         stroke="#143f48"
         strokeWidth="4"
       />
-      <rect x="24" y={shelf + 22} width="772" height="30" rx="14" fill="#fffcef" />
-      <rect x="26" y={shelf + 39} width="768" height="24" rx="10" fill="#173f48" />
-      {SLOT_X.map((world, i) => (
-        <g key={i} transform={`translate(${x(world)} ${shelf})`} data-part={"stand" + i}>
-          <ellipse rx="36" ry="7" cy="29" fill="#80bdc2" />
-          <text
-            y="60"
-            fill={SLOT_TIER[i] === 3 ? "#ffda73" : "#fffbea"}
-            textAnchor="middle"
-            fontSize="22"
-            fontFamily="Lilita One"
+      <g transform={`translate(${x(CHUTE.x)} ${y(CHUTE.z)})`} stroke="#163e42" strokeWidth="5">
+        <rect x="-106" y="-58" width="212" height="112" fill="#e84251" rx="22" />
+        <rect x="-91" y="-43" width="182" height="83" fill="#102e3a" rx="12" />
+        <text
+          y="1"
+          stroke="none"
+          fontSize="24"
+          fontFamily="Lilita One"
+          textAnchor="middle"
+          fill="#fff7db"
+        >
+          CHUTE
+        </text>
+        <path d="M-16 11 0 23 16 11" stroke="#ffda78" strokeWidth="7" fill="none" />
+      </g>
+      <g data-part="pile">
+        {SLOTS.map(({ x: col, z: row, tier }, i) => (
+          <g
+            key={i}
+            transform={`translate(${x(col)} ${y(row)})`}
+            opacity={drill && !drillTargets.has(i) ? 0.22 : 1}
           >
-            {"$".repeat(SLOT_TIER[i])}
-          </text>
-          {drill && targets.includes(i) && (
-            <>
-              <circle r="60" fill="url(#glow)" opacity={target === i ? 1 : 0.45} />
-              <rect
-                x="-40"
-                y="-51"
-                width="80"
-                height="86"
-                rx="16"
-                fill="none"
-                stroke={target === i ? "#ffdf5c" : "#aff5e0"}
-                strokeWidth={target === i ? 6 : 2}
-              />
-            </>
-          )}
-        </g>
-      ))}
+            <ellipse rx="45" ry="15" cy="23" fill="#103847" opacity=".65" />
+            {target === i && (
+              <>
+                <circle r="75" fill="url(#glow)" />
+                <rect
+                  x="-47"
+                  y="-57"
+                  width="94"
+                  height="100"
+                  rx="16"
+                  fill="none"
+                  stroke="#ffdf5c"
+                  strokeWidth="6"
+                />
+              </>
+            )}
+            <g data-part={"box" + i}>
+              <Box tier={tier} />
+            </g>
+            <text
+              y="62"
+              fill={tier === 3 ? "#ffda73" : "#fffbea"}
+              textAnchor="middle"
+              fontSize="24"
+              fontFamily="Lilita One"
+            >
+              {"$".repeat(tier)}
+            </text>
+          </g>
+        ))}
+      </g>
       <g data-part="elf">
         <Elf />
         <path
           data-part="warning"
-          d="M-20-83 H5 V-94 L28-76 5-58 V-69 H-20Z"
+          d="M-20-7 H5 V-19 L28 0 5 19 V7 H-20Z"
           stroke="#143f48"
           strokeWidth="3"
           fill="#ffdd5e"
         />
       </g>
-      {SLOT_TIER.map((tier, i) => (
-        <g key={i} data-part={"box" + i} opacity={drill && !targets.includes(i) ? 0.22 : 1}>
-          <Box tier={tier} />
-        </g>
-      ))}
       <g data-part="jackpot">
         <circle r="90" fill="url(#glow)" />
         <Box tier={4} />
@@ -273,15 +298,23 @@ export function FlatScene({ getState, target }: Props) {
         <path d="M-24-5 -17-16 -6-18" fill="none" stroke="#546279" strokeWidth="5" />
         <path d="M-10-1v4 M12-1v4 M-6 15Q0 8 6 15" fill="none" stroke="#fff6da" strokeWidth="4" />
       </g>
-      <g data-part="marker" stroke="currentColor">
-        <line data-part="guide" y2="-30" strokeWidth="3" strokeDasharray="5 6" />
-        <path d="M-15-24 L0-7 15-24Z" strokeWidth="3" fill="currentColor" strokeLinejoin="round" />
+      <g data-part="marker" fill="none" stroke="currentColor" strokeWidth="6">
+        <circle r="51" stroke="#153f47" strokeWidth="10" />
+        <circle r="51" />
+        <path d="M0-61V-42 M-61 0H-42 M0 42V61 M42 0H61" strokeLinecap="round" />
       </g>
-      <line data-part="rope" y1="42" stroke="#101f32" strokeWidth="7" />
+      <line data-part="rope" y1="42" stroke="#101f32" strokeWidth="6" />
       <g data-part="cart" fill="#f9c24d" stroke="#153f47" strokeWidth="4">
         <rect x="-32" y="-18" width="64" height="37" rx="10" />
         <circle cx="-17" r="6" fill="#fffae7" />
         <circle cx="17" r="6" fill="#fffae7" />
+      </g>
+      <g data-part="held">
+        {[1, 2, 3, 4].map((tier) => (
+          <g key={tier} data-part={"wrap" + tier}>
+            <Box tier={tier} />
+          </g>
+        ))}
       </g>
       <g data-part="claw">
         <path

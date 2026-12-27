@@ -1,4 +1,4 @@
-import { SLOT_TIER, type Input, type Prize } from "../../shared/contract";
+import { SLOTS, type Input, type Prize } from "../../shared/contract";
 import { evaluateLanding, replay, rollCatch } from "../../shared/sim";
 
 export type Turn = { id: string; seed: number; restockMs: number[] };
@@ -54,7 +54,7 @@ export function createSampleService(random = Math.random, now = () => performanc
   const turns = new Map<string, RecordOfTurn>();
   const seed = () => Math.floor(random() * 0x100000000);
   const pick = (options: Prize[]) => options[Math.floor(random() * options.length)];
-  const slots = SLOT_TIER.map((tier) => ({
+  const slots = SLOTS.map(({ tier }) => ({
     tier,
     prize: pick(samples[tier - 1]),
     ready: 0,

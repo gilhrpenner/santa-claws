@@ -13,7 +13,7 @@ test("flat mode opens and exits without loading the WebGL scene", async ({ page 
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.getByRole("img", { name: "2D preview" })).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back to start" }).click();
   await expect(page.getByRole("button", { name: "Start" })).toBeVisible();
   expect(sceneRequests).toEqual([]);
   expect(errors).toEqual([]);

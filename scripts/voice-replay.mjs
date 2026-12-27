@@ -23,7 +23,7 @@ async function compare() {
   const words = values.labels ? JSON.parse(await readFile(values.labels, "utf8")) : [];
   if ((levels && (levels.length !== 4 || levels.some(n => !Number.isFinite(n)))) ||
       endpoints.some(n => !Number.isFinite(n) || n < 20) || !Number.isFinite(delayMs) || delayMs < 0 ||
-      !Array.isArray(words) || words.some(w => !Number.isFinite(w.at) || !["left", "right", "grab"].includes(w.word))) {
+      !Array.isArray(words) || words.some(w => !Number.isFinite(w.at) || !["left", "right", "forward", "back", "grab"].includes(w.word))) {
     throw new Error();
   }
   const calibration = levels && { room: levels[0], whisper: levels[1], talk: levels[2], scream: levels[3] };
