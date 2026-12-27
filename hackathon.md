@@ -2,22 +2,22 @@
 
 - **Project:** Santa Claws
 - **Event:** Build Break
-- **What it does:** A Christmas claw machine where the claw is Santa and players steer him by yelling. In development: the start screen and a 3D placeholder work so far.
+- **What it does:** A Christmas claw machine where the claw is Santa. Steer him in four directions by keys, touch or yelling, solo on a shared pile or in Scream-Off rooms where friends shove him off target. In development, running locally with sample prizes.
 - **Live app:** not deployed
 - **Repo:** https://github.com/gilhrpenner/santa-claws
 - **Frontend:** not deployed
 - **Convex deployment:** not deployed
 - **Components:** @convex-dev/rate-limiter
 - **Partner stack:** convex, sentry
-- **Convex features:** queries, realtime queries, registered component
+- **Convex features:** queries, realtime queries, mutations, internal functions, actions, scheduled functions, indexes, registered component
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-27T01:01:56Z
-- **Last updated:** 2026-12-27T02:32:20Z
+- **Last updated:** 2026-12-27T03:55:52Z
 
 ## Partner evidence
 
-- **Convex:** live health query and the rate limiter component (`convex/health.ts`, `convex/convex.config.ts`, `src/App.tsx`)
+- **Convex:** shared pile, runs, scores, live rooms and rate limits (`convex/turns.ts`, `convex/slots.ts`, `convex/rooms.ts`, `convex/roomInputs.ts`)
 - **Sentry:** browser error capture with personal data stripped, plus source maps (`src/instrument.ts`, `src/main.tsx`, `vite.config.ts`)
 
 ## Log
@@ -31,3 +31,14 @@ demand, and a flat view for devices without WebGL (`src/App.tsx`,
 `src/scene/GameScene.tsx`). Added a live Convex health query and the rate
 limiter component (`convex/health.ts`, `convex/convex.config.ts`). Sentry
 received a test error with readable source maps (`src/instrument.ts`).
+
+### 2026-12-27 - b909c87
+Built the game on one deterministic simulation that runs in the browser and is
+replayed on the server (`shared/sim.ts`). Solo play uses a live shared pile with
+restocks, refunds and rankings (`convex/turns.ts`, `convex/slots.ts`). Santa
+moves in four directions over 13 presents and carries catches to a chute.
+Scream-Off rooms let 2 to 4 players take turns while the others shove
+(`convex/rooms.ts`, `convex/roomInputs.ts`, `src/game/ScreamOff.tsx`).
+Voice controls for AssemblyAI and a Firecrawl prize importer are written and
+tested against fakes only (`src/voice/`, `convex/prizeIngest.ts`). Neither has
+run against the real service yet, so they are not listed as partners.
