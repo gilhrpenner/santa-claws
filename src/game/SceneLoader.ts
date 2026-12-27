@@ -2,8 +2,8 @@ import { lazy, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
 import { isFlatView } from "../../shared/view";
 
-// Flip once the finished cabinet replaces the placeholder. ?view=3d previews it now.
-const DEFAULT_3D = false;
+// ?view=flat always opts out; devices without WebGL 2 fall back to flat.
+const DEFAULT_3D = true;
 const Scene = lazy<ComponentType<GameSceneProps>>(() => import("../scene/GameScene"));
 
 export function chooseScene(search: string) {

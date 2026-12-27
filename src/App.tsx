@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useState } from "react";
+import { isFlatView } from "../shared/view";
 import { Start } from "./game/Start";
 import { usePile, type Connection } from "./game/convex";
 import { chooseScene } from "./game/SceneLoader";
@@ -9,6 +10,7 @@ import { createVoiceController } from "./voice";
 import { voiceToken } from "./voice/token";
 
 const ScreamOff = lazy(() => import("./game/ScreamOff"));
+const SceneDemo = lazy(() => import("./scene/demo/SceneDemo"));
 const VoiceDemo = lazy(() => import("./voice/Demo"));
 const SoloGame = lazy(() => import("./game/SoloGame").then((m) => ({ default: m.SoloGame })));
 const YellDemo = lazy(() => import("./game/YellDemo").then((m) => ({ default: m.YellDemo })));
@@ -101,6 +103,12 @@ export default function App({ connection }: { connection?: Connection }) {
   }
 
   const demo = new URLSearchParams(location.search).get("demo");
+  if (demo === "scene" && !isFlatView(location.search))
+    return (
+      <Suspense>
+        <SceneDemo />
+      </Suspense>
+    );
   if (demo === "voice")
     return (
       <Suspense>

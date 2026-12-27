@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-27T01:01:56Z
-- **Last updated:** 2026-12-27T03:55:52Z
+- **Last updated:** 2026-12-27T04:05:32Z
 
 ## Partner evidence
 
@@ -42,3 +42,11 @@ Scream-Off rooms let 2 to 4 players take turns while the others shove
 Voice controls for AssemblyAI and a Firecrawl prize importer are written and
 tested against fakes only (`src/voice/`, `convex/prizeIngest.ts`). Neither has
 run against the real service yet, so they are not listed as partners.
+
+### 2026-12-27 - 9a15c07
+Added the 3D claw machine as the main view (`src/scene/GameScene.tsx`,
+`src/game/SceneLoader.ts`): a snowy cabinet with a working gantry and prize
+chute, where a cheerful Santa grabs presents with both arms and his long hat.
+All of it is built in code with Three.js. A flat view remains for devices
+without WebGL. The game went live on Cloudflare with a production Convex
+backend and sample prizes.

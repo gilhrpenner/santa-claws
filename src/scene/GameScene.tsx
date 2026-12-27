@@ -1,22 +1,88 @@
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { NeutralToneMapping, PCFShadowMap, type PerspectiveCamera } from "three";
+import type { GameSceneProps } from "../../shared/contract";
+import { World } from "./world";
 
-export default function GameScene() {
+// The picture still works without the extra polish, so a failed download is not an error.
+const Finish = lazy<() => ReactNode>(() =>
+  import("./Finish").catch(() => ({ default: () => null })),
+);
+
+const SHARPNESS = [1.4, 1, 0.8];
+
+export type Probe = {
+  /** Called after each frame, so the demo can read timings without the game paying for them. */
+  onFrame?: (world: World, info: { calls: number; triangles: number }) => void;
+  /** Multiplies time; 0 freezes the picture. */
+  speed?: () => number;
+};
+
+function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe }) {
+  const gl = useThree((three) => three.gl);
+  const scene = useThree((three) => three.scene);
+  const camera = useThree((three) => three.camera) as PerspectiveCamera;
+  const setDpr = useThree((three) => three.setDpr);
+  // Built in an effect, so every world that is made is also freed.
+  const [world, setWorld] = useState<World | null>(null);
+  useEffect(() => {
+    const built = new World(gl, scene, quality);
+    setWorld(built);
+    return () => built.dispose();
+  }, [gl, scene, quality]);
+
+  // Slower machines trade sharpness for a steady picture.
+  const pace = useRef({ frames: 0, time: 0, step: 0 });
+  const keepUp = (delta: number) => {
+    const p = pace.current;
+    if (delta > 0.25) return;
+    p.frames++;
+    p.time += delta;
+    if (p.time < 2.5) return;
+    const slow = p.frames / p.time < 48;
+    if (slow && p.step < SHARPNESS.length) setDpr(Math.min(window.devicePixelRatio, SHARPNESS[p.step++]!));
+    p.frames = 0;
+    p.time = 0;
+  };
+
+  useFrame((_, delta) => {
+    if (!world) return;
+    keepUp(delta);
+    // Totals cover the whole previous frame, including shadows and finishing passes.
+    probe?.onFrame?.(world, gl.info.render);
+    if (probe) {
+      gl.info.autoReset = false;
+      gl.info.reset();
+    }
+    world.update(getState(), delta * (probe?.speed?.() ?? 1), camera);
+    gl.domElement.style.opacity = world.warming ? "0" : "1";
+  });
+  return world && <primitive object={world.root} />;
+}
+
+export function SceneCanvas({ getState, quality, probe }: GameSceneProps & { probe?: Probe }) {
+  const fine = quality === "high";
   return (
-    <Canvas camera={{ position: [3, 2.4, 5], fov: 32 }} dpr={[1, 1.5]}>
-      <ambientLight intensity={1.65} />
-      <directionalLight position={[3, 5, 2]} intensity={2.6} />
-      <mesh>
-        <boxGeometry args={[1.85, 1.85, 1.85]} />
-        <meshStandardMaterial color="#ed3044" />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[1.87, 1.87, 0.36]} />
-        <meshStandardMaterial color="#ffce55" />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[0.36, 1.88, 1.87]} />
-        <meshStandardMaterial color="#ffce55" />
-      </mesh>
+    <Canvas
+      key={quality}
+      shadows={{ type: PCFShadowMap }}
+      dpr={fine ? [1, 2] : [1, 1.5]}
+      gl={{ antialias: !fine, powerPreference: "high-performance", stencil: false, toneMapping: NeutralToneMapping }}
+      camera={{ position: [0, 8, 40], fov: 26 }}
+      onCreated={({ gl }) => {
+        // Fades in once every shader is ready.
+        Object.assign(gl.domElement.style, { opacity: "0", transition: "opacity 0.35s" });
+      }}
+    >
+      {/* Together, because the finishing passes change how every shader is compiled. */}
+      <Suspense fallback={null}>
+        <Diorama getState={getState} quality={quality} probe={probe} />
+        {fine && <Finish />}
+      </Suspense>
     </Canvas>
   );
+}
+
+export default function GameScene({ getState, quality }: GameSceneProps) {
+  return <SceneCanvas getState={getState} quality={quality} />;
 }
