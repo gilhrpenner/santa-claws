@@ -1,3 +1,4 @@
+import { sceneBuilding } from "../scene/view";
 import { Mixer } from "./mixer";
 
 const preference = "santa-claws.muted";
@@ -105,8 +106,14 @@ class Session {
 
   /** One sound at a time, so building them never holds up a frame for long. */
   private prepare(output: Mixer) {
-    if (output !== this.output || !output.prepare()) return;
+    if (output !== this.output) return;
     const next = () => this.prepare(output);
+    // The machine is built on this thread too, and comes first. A sound needed sooner builds itself.
+    if (sceneBuilding()) {
+      setTimeout(next, 80);
+      return;
+    }
+    if (!output.prepare()) return;
     if (typeof requestIdleCallback === "function") requestIdleCallback(next, { timeout: 400 });
     else setTimeout(next, 40);
   }

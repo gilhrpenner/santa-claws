@@ -22,8 +22,11 @@ export class Sample {
   add(at: number, length: number, sample: (t: number, u: number) => number) {
     const start = Math.round(at * rate);
     const n = Math.round(length * rate);
+    const { data } = this;
+    let to = start % data.length;
     for (let i = 0; i < n; i++) {
-      this.data[(start + i) % this.data.length] += sample(i / rate, i / n);
+      data[to] += sample(i / rate, i / n);
+      if (++to === data.length) to = 0;
     }
   }
 
@@ -34,7 +37,8 @@ export class Sample {
     this.add(at, length, (t, u) => {
       phase += step;
       step *= bend;
-      return volume * Math.sin(phase) * Math.min(1, t / attack) * (1 - u) ** 3;
+      const left = 1 - u;
+      return volume * Math.sin(phase) * Math.min(1, t / attack) * left * left * left;
     });
   }
 

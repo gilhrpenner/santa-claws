@@ -39,6 +39,9 @@ export type SceneStatus = { built: number; ready: boolean; failed: boolean };
 let status: SceneStatus = { built: 0, ready: false, failed: false };
 const listeners = new Set<() => void>();
 
+/** The 3D view is on its way and needs the main thread. Never true in the flat view. */
+export const sceneBuilding = () => status.built > 0 && !status.ready && !status.failed;
+
 export const sceneStatus = {
   get: () => status,
   set(next: Partial<SceneStatus>) {

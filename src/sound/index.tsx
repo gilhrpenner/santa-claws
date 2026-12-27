@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { clatter, SoundEvents, type Frame } from "./events";
 import { mixLevel, roomGain, type Mode } from "./mixer";
-import { rattle } from "../scene/view";
+import { rattle, sceneBuilding } from "../scene/view";
 import { sound } from "./session";
 import "./sound.css";
 
@@ -68,7 +68,8 @@ export function useMachineSound(on: boolean, music = false) {
       raf = requestAnimationFrame(draw);
       const hits = rattle.splice(0);
       if (!on) return;
-      if (music) sound.running?.music(true);
+      // The music starts with the picture. Making it first would hold the picture up.
+      if (music && !sceneBuilding()) sound.running?.music(true);
       if (!hits.length) return;
       const strikes = clatter(hits);
       if (!strikes.length) return;

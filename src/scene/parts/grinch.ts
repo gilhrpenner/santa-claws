@@ -5,6 +5,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Studio } from "../kit/materials";
 import { smooth } from "../kit/motion";
+import { openModel } from "../model";
 import { WAY, type Stage } from "../stage";
 import type { Part } from "../world";
 
@@ -108,7 +109,7 @@ export class Grinch implements Part {
 
   private async load() {
     this.started = true;
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + "Grinch.glb");
+    const { scene } = await new GLTFLoader().parseAsync(await openModel("Grinch").bytes, "");
     if (this.disposed) return release(scene);
     scene.traverse((part) => {
       if (!(part instanceof SkinnedMesh)) return;

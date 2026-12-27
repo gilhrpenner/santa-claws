@@ -2,6 +2,7 @@ import { SLOTS } from "../shared/contract";
 import { seeded } from "../shared/geometry";
 import { CENTRE } from "../shared/heap";
 import { pileFor } from "../shared/pile";
+import { publicFile } from "./files";
 
 // Build Break's wordmarks, mirrored from https://buildbreak.sh/logos/.
 // Convex's complete white logo comes from https://www.convex.dev/brand.
@@ -27,7 +28,7 @@ export const PARTNERS = ([
 ] as const).map(([name, color]) => ({
   name,
   color,
-  src: "/partners/" + name.toLowerCase().replaceAll(" ", "") + ".svg",
+  src: publicFile("/partners/" + name.toLowerCase().replaceAll(" ", "") + ".svg"),
 }));
 
 export function partnerFor(index: number) {

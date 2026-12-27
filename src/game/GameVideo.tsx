@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { publicFile } from "../files";
 import { sound } from "../sound/session";
 import "./how-to-play.css";
 
@@ -42,7 +43,7 @@ export function GameVideo({ kind, close, start }: { kind: VideoKind; close: () =
       ) : (
         <div className="video-frame">
           <video
-            src={trailer ? "/video/trailer.mp4" : "/video/how-to-play.mp4"}
+            src={publicFile(trailer ? "/video/trailer.mp4" : "/video/how-to-play.mp4")}
             controls
             autoPlay
             playsInline

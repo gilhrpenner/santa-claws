@@ -650,9 +650,11 @@ main.dimensional.arcade {
 @font-face {
   font-family: Fraunces;
   font-style: italic;
-  font-weight: 100 900;
+  font-weight: 720;
   font-display: swap;
-  src: url("@fontsource-variable/fraunces/files/fraunces-latin-full-italic.woff2") format("woff2");
+  /* Fraunces with its axes fixed at the wordmark's style, which is all the page uses:
+     wght 720, opsz 96, SOFT 45, WONK 1. A sixth of the variable file. */
+  src: url("./fonts/fraunces-title.woff2") format("woff2");
 }
 main.front {
   --ice: #d3dfef;
@@ -690,7 +692,6 @@ main.front .wordmark {
   color: var(--cream);
   font: italic 720 clamp(34px, min(12vw, 8svh), 84px)/1 Fraunces, Georgia, serif;
   letter-spacing: -0.058em;
-  font-variation-settings: "opsz" 96, "SOFT" 45;
   transform: none;
   -webkit-text-stroke: 0;
   filter: drop-shadow(0 4px 14px #050915b0);

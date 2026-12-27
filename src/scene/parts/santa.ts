@@ -1,6 +1,7 @@
 import { Group, Mesh, type MeshStandardMaterial, type Texture } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Studio } from "../kit/materials";
+import { openModel } from "../model";
 import { HARNESS, MODEL, type Stage } from "../stage";
 import { SantaRig } from "./santaRig";
 
@@ -25,15 +26,13 @@ function release(scene: Group) {
 export class Santa {
   readonly root = new Group();
   ready = false;
-  downloaded = 0;
   failed = false;
+  private model = openModel("Santa");
   private rig?: SantaRig;
   private disposed = false;
 
   constructor(studio: Studio, fine: boolean) {
-    new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}Santa.glb`, ({ loaded, total }) => {
-      if (total > 0) this.downloaded = Math.min(1, loaded / total);
-    }).then(({ scene }) => {
+    this.model.bytes.then((bytes) => new GLTFLoader().parseAsync(bytes, "")).then(({ scene }) => {
       if (this.disposed) return release(scene);
       this.root.add(scene);
       scene.position.y = -HARNESS;
@@ -50,6 +49,10 @@ export class Santa {
     }).catch(() => {
       if (!this.disposed) this.failed = true;
     });
+  }
+
+  get downloaded() {
+    return this.model.share;
   }
 
   update(stage: Stage) {

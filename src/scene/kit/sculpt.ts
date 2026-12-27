@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, type ColorRepresentation } from "three";
+import { recall, remember } from "./keep";
 
 /**
  * A tiny digital clay studio. Shapes are distance functions that melt into each other;
@@ -16,9 +17,13 @@ export type Lump = {
   cut?: boolean;
 };
 
+/** `Math.hypot` guards against overflow, which makes it several times slower. Sculpting takes
+ * millions of these while the page loads. */
+const hypot = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
+
 export function ball(c: V3, r: number | V3, tilt = 0): Sdf {
   const [cx, cy, cz] = c;
-  if (typeof r === "number") return (x, y, z) => Math.hypot(x - cx, y - cy, z - cz) - r;
+  if (typeof r === "number") return (x, y, z) => hypot(x - cx, y - cy, z - cz) - r;
   const [rx, ry, rz] = r;
   const cos = Math.cos(tilt);
   const sin = Math.sin(tilt);
@@ -28,8 +33,8 @@ export function ball(c: V3, r: number | V3, tilt = 0): Sdf {
     const px = cos * dx + sin * dy;
     const py = cos * dy - sin * dx;
     const pz = z - cz;
-    const k0 = Math.hypot(px / rx, py / ry, pz / rz);
-    const k1 = Math.hypot(px / (rx * rx), py / (ry * ry), pz / (rz * rz));
+    const k0 = hypot(px / rx, py / ry, pz / rz);
+    const k1 = hypot(px / (rx * rx), py / (ry * ry), pz / (rz * rz));
     return k1 < 1e-6 ? -Math.min(rx, ry, rz) : (k0 * (k0 - 1)) / k1;
   };
 }
@@ -45,7 +50,7 @@ export function stick(a: V3, b: V3, ra: number, rb = ra): Sdf {
     const py = y - a[1];
     const pz = z - a[2];
     const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / len));
-    return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
+    return hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
   };
 }
 
@@ -55,7 +60,7 @@ export function block(c: V3, half: V3, round: number): Sdf {
     const qy = Math.abs(y - c[1]) - half[1] + round;
     const qz = Math.abs(z - c[2]) - half[2] + round;
     return (
-      Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) +
+      hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) +
       Math.min(Math.max(qx, qy, qz), 0) -
       round
     );
@@ -66,9 +71,9 @@ export function block(c: V3, half: V3, round: number): Sdf {
 export function drum(c: V3, r: number, halfHeight: number, round: number, r2 = r): Sdf {
   return (x, y, z) => {
     const t = Math.min(1, Math.max(0, (y - c[1] + halfHeight) / (2 * halfHeight)));
-    const qx = Math.hypot(x - c[0], z - c[2]) - (r + (r2 - r) * t) + round;
+    const qx = hypot(x - c[0], z - c[2]) - (r + (r2 - r) * t) + round;
     const qy = Math.abs(y - c[1]) - halfHeight + round;
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round;
+    return hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round;
   };
 }
 
@@ -78,9 +83,9 @@ export function ring(c: V3, r: number, tube: number, axis: "x" | "y" | "z" = "y"
     const px = x - c[0];
     const py = y - c[1];
     const pz = z - c[2];
-    if (axis === "y") return Math.hypot(Math.hypot(px, pz) - r, py) - tube;
-    if (axis === "z") return Math.hypot(Math.hypot(px, py) - r, pz) - tube;
-    return Math.hypot(Math.hypot(py, pz) - r, px) - tube;
+    if (axis === "y") return hypot(hypot(px, pz) - r, py) - tube;
+    if (axis === "z") return hypot(hypot(px, py) - r, pz) - tube;
+    return hypot(hypot(py, pz) - r, px) - tube;
   };
 }
 
@@ -93,10 +98,16 @@ const EDGES = [
 ] as const;
 
 export function sculpt(lumps: Lump[], options: Options): BufferGeometry {
+  // Every sculpture has its own box.
+  const key = JSON.stringify([options, lumps.length]);
+  const kept = recall(key);
+  if (kept) return kept;
   const work = carve(lumps, options);
   for (;;) {
     const step = work.next();
-    if (step.done) return step.value;
+    if (!step.done) continue;
+    remember(key, step.value);
+    return step.value;
   }
 }
 
@@ -245,7 +256,7 @@ export function* carve(lumps: Lump[], { min, max, cell, crease = 0.55 }: Options
       gx = field(x + e, y, z) - field(x - e, y, z);
       gy = field(x, y + e, z) - field(x, y - e, z);
       gz = field(x, y, z + e) - field(x, y, z - e);
-      const len = Math.hypot(gx, gy, gz) || 1;
+      const len = hypot(gx, gy, gz) || 1;
       gx /= len;
       gy /= len;
       gz /= len;

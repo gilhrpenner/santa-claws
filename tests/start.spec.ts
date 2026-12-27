@@ -6,7 +6,7 @@ test("flat mode opens and exits without loading the WebGL scene", async ({ page 
   const sceneRequests: string[] = [];
   page.on("pageerror", (error) => errors.push(error));
   page.on("request", (request) => {
-    if (/GameScene|react-three|react_three/.test(request.url())) sceneRequests.push(request.url());
+    if (/GameScene|Finish|react-three|react_three|\.glb/.test(request.url())) sceneRequests.push(request.url());
   });
 
   await stubVoice(page);
@@ -59,7 +59,7 @@ test("missing WebGL falls through to the flat scene before loading Three", async
   });
   let scene = false;
   page.on("request", (req) => {
-    if (/GameScene|react[_-]three/.test(req.url())) scene = true;
+    if (/GameScene|Finish|react[_-]three|\.glb/.test(req.url())) scene = true;
   });
   await stubVoice(page);
   await page.goto("/?view=3d");
