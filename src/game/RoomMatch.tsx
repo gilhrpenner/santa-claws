@@ -1,3 +1,4 @@
+import { MuteButton, useGameSound } from "../sound";
 import {
   useCallback,
   useEffect,
@@ -210,6 +211,9 @@ export function RoomMatch({
 
   const countdown = seconds !== undefined && seconds < 0;
   const paused = disconnected || seconds === undefined;
+  useGameSound("room", () => {
+    if (!paused) return { state: getState(), turn: turn.id, seconds, miss: turn.outcome === "miss" };
+  });
   const shout = resultText(turn, room);
   const shove = turn.result?.points.slice(1).some((points) => points > 0);
   const hint = voice.failed
@@ -243,6 +247,7 @@ export function RoomMatch({
           >
             {active ? seconds + "s" : "★"}
           </span>
+          <MuteButton />
         </div>
         <Lineup clock={clock} room={room} />
       </header>

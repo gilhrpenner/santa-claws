@@ -1,0 +1,42 @@
+main button.sound-toggle {
+  position: absolute;
+  z-index: 4;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  color: var(--ink);
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  padding: 0;
+}
+
+.scoreboard:has(> .sound-toggle) {
+  grid-template-columns: auto 1fr auto 1fr auto;
+}
+.room-hud .scoreboard:has(> .sound-toggle) {
+  grid-template-columns: auto 1fr auto auto;
+  gap: 6px;
+}
+.scoreboard button.sound-toggle {
+  position: static;
+  width: 42px;
+  height: 42px;
+}
+@media (max-width: 390px), (max-height: 540px) {
+  .scoreboard:has(> .sound-toggle) {
+    font-size: 18px;
+    padding-inline: 6px;
+  }
+  .scoreboard:has(> .sound-toggle) .score small {
+    font-size: 10px;
+  }
+}
+
+/* Keep mute reachable while the prize or run summary covers the board. */
+.arcade:has(.veil) .scoreboard {
+  z-index: auto;
+}
+.arcade:has(.veil) .scoreboard .sound-toggle {
+  position: relative;
+  inset: auto;
+}

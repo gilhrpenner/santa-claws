@@ -1,3 +1,4 @@
+import { MuteButton } from "../sound";
 import { useState } from "react";
 import santa from "../santa.svg";
 import { Community } from "./Community";
@@ -28,6 +29,7 @@ export function Start({
   const [board, setBoard] = useState(false);
   return (
     <main>
+      <MuteButton />
       <section className="machine" aria-labelledby="title">
         <img className="santa" alt="" src={santa} />
         <h1 id="title">Santa Claws</h1>

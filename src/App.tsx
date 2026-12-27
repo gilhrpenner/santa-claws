@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useState } from "react";
 import { isFlatView } from "../shared/view";
+import { useSoundSession } from "./sound";
 import { Start } from "./game/Start";
 import { usePile, type Connection } from "./game/convex";
 import { chooseScene } from "./game/SceneLoader";
@@ -9,6 +10,7 @@ import { useVoice, type CreateVoice } from "./game/useVoice";
 import { createVoiceController } from "./voice";
 import { voiceToken } from "./voice/token";
 
+const SoundDemo = lazy(() => import("./sound/Demo"));
 const ScreamOff = lazy(() => import("./game/ScreamOff"));
 const SceneDemo = lazy(() => import("./scene/demo/SceneDemo"));
 const VoiceDemo = lazy(() => import("./voice/Demo"));
@@ -103,6 +105,13 @@ export default function App({ connection }: { connection?: Connection }) {
   }
 
   const demo = new URLSearchParams(location.search).get("demo");
+  useSoundSession(demo);
+  if (demo === "sound")
+    return (
+      <Suspense>
+        <SoundDemo />
+      </Suspense>
+    );
   if (demo === "scene" && !isFlatView(location.search))
     return (
       <Suspense>
@@ -141,7 +150,7 @@ export default function App({ connection }: { connection?: Connection }) {
           Scene={Scene}
           live={shared}
           micOff={voice.failed}
-          listening={voice.status === "ready"}
+          listening={voice.status !== "idle" && !voice.failed}
           practice={() => start(false, true)}
         />
       </Suspense>

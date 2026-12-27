@@ -1,3 +1,4 @@
+import { MuteButton, useRoomWinner } from "../sound";
 import { useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useEffect, useRef, useState, type ComponentType } from "react";
@@ -122,6 +123,7 @@ function Table({ connection, back, roomId, createVoice, Scene }: TableProps) {
   const { client, key: playerKey } = connection;
   const args = { roomId, playerKey };
   const room = useQuery(api.rooms.live, args);
+  useRoomWinner(room?.status);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
@@ -230,6 +232,7 @@ function Table({ connection, back, roomId, createVoice, Scene }: TableProps) {
 
   return (
     <main className="snow-party">
+      <MuteButton />
       <section className="party-card">
         <span className="kicker">Scream-Off · {ended ? "Final haul" : "Share this code"}</span>
         {ended ? (

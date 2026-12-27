@@ -1,3 +1,4 @@
+import { MuteButton, useGameSound } from "../sound";
 import { useEffect, useState, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
 import { cash } from "./money";
@@ -35,6 +36,13 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
   }, [game]);
 
   const { phase, getState, offer, summary, busy, retry } = game;
+  useGameSound(listening ? "voice" : "solo", () => ({
+    state: getState(),
+    turn: game.turnId,
+    seconds: game.seconds,
+    summary: game.summary,
+    miss: game.risk ? false : undefined,
+  }));
   const { prize } = getState();
   const message = {
     aiming: "",
@@ -89,6 +97,7 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
           <small>Haul</small>
           {cash(game.haul)}
         </span>
+        <MuteButton />
       </header>
       <Playfield
         Scene={dimensional ? Scene : undefined}
