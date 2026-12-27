@@ -3,10 +3,12 @@ import { useQuery } from "convex/react";
 import { lazy, Suspense, useState } from "react";
 import { api } from "../convex/_generated/api";
 import { isFlatView } from "../shared/view";
+import { idleState } from "./scene/idle";
 import santa from "./santa.svg";
 import gift from "./gift.svg";
 
 const GameScene = lazy(() => import("./scene/GameScene"));
+const SceneDemo = lazy(() => import("./scene/demo/SceneDemo"));
 
 function Connection() {
   const health = useQuery(api.health.check);
@@ -21,6 +23,13 @@ export default function App({ hasConvex = false }: { hasConvex?: boolean }) {
   const [started, setStarted] = useState(false);
   const flat = isFlatView(window.location.search);
 
+  if (!flat && new URLSearchParams(window.location.search).get("demo") === "scene")
+    return (
+      <Suspense fallback={null}>
+        <SceneDemo />
+      </Suspense>
+    );
+
   return (
     <main>
       <section className="machine" aria-labelledby="title">
@@ -31,7 +40,7 @@ export default function App({ hasConvex = false }: { hasConvex?: boolean }) {
             ) : (
               <ErrorBoundary fallback={<FlatScene />}>
                 <Suspense fallback={<span role="status">Unwrapping…</span>}>
-                  <GameScene />
+                  <GameScene getState={() => idleState} quality="high" />
                 </Suspense>
               </ErrorBoundary>
             )}

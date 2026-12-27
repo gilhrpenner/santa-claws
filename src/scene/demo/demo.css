@@ -1,0 +1,50 @@
+.scene-demo {
+  position: fixed;
+  inset: 0;
+  background: #0b1738;
+}
+
+.scene-demo-panel {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff6e0;
+  background: #0b1738b8;
+}
+
+.scene-demo-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.scene-demo-panel label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.scene-demo-panel button,
+.scene-demo-panel select {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  color: inherit;
+  background: #ffffff1f;
+  border: 1px solid #ffffff40;
+  border-radius: 1rem;
+  box-shadow: none;
+}
+
+.scene-demo-panel button[aria-pressed="true"] {
+  color: #2a1530;
+  background: #ffcf4b;
+}
