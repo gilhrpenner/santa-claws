@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime-agent
 - **Started:** 2026-12-27T02:32:20Z
-- **Last updated:** 2026-12-27T23:03:03Z
+- **Last updated:** 2026-12-27T23:31:30Z
 
 ## Partner evidence
 
@@ -83,7 +83,7 @@ Four Anchor browsers tested the deployed race using synthetic microphone input.
 All 24 spoken grabs started a dive and all four clients agreed on the standings.
 See [the test and its limits](docs/ANCHOR.md).
 
-### 2026-12-27 - working tree, cabinet and videos
+### 2026-12-27 - 7e3e8ef, cabinet and videos
 Capsules fall into uneven piles. Santa swings, tilts on contact and can lose
 his grip during the lift. A dropped ball stays in the machine. A jackpot
 attempt keeps the original capsule's design (`src/scene/rain.ts`, `shared/grab.ts`,
@@ -93,3 +93,14 @@ Added a 45-second trailer and a 20-second tutorial. Watching the tutorial
 during voice setup pauses recognition and keeps completed commands. The
 buttons sit below the captions (`src/game/GameVideo.tsx`, `src/game/Start.tsx`,
 `src/game/useVoice.ts`, `tests/tutorial.spec.ts`).
+
+### 2026-12-27 - 32195a1
+Both videos close on Escape or a click outside the player. The voice tutorial
+resumes with completed commands intact (`src/game/GameVideo.tsx`, `tests/tutorial.spec.ts`).
+
+### 2026-12-27 - 31deb80
+The machine now reuses snow and tree geometry on return visits. The browser
+unpacks compressed models and loads the scene in parallel. Versioned assets
+can stay cached for a year. The page revalidates and live scores still come
+from Convex (`src/scene/kit/keep.ts`, `src/scene/model.ts`, `src/game/SceneLoader.ts`,
+`public/_headers`, `worker/index.ts`, `tests/caching.test.ts`).
