@@ -57,6 +57,9 @@ for (const mode of ["space", "touch"] as const) {
       };
       if (mode === "space") {
         await expect(button("Play solo")).toBeFocused();
+        // Autofocus happens during mount. Let StrictMode finish its effect cleanup before
+        // firing Enter, just as a pointer action waits for a stable button.
+        await button("Play solo").click({ trial: true });
         await key("Enter");
       } else await tap("Play solo");
       await phase("aiming");
