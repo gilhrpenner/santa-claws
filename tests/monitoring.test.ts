@@ -119,3 +119,13 @@ test("ten seconds of frames become a rate and a 95th percentile", () => {
   expect(result.p95).toBe(100);
   expect(result.rate).toBeCloseTo(1000 / 24.4, 0);
 });
+
+test("scene readiness accepts just one bounded 3D timing and drops unrelated labels", () => {
+  const filter = metricFilter();
+  const metric = { name: "render.scene_ready", type: "distribution" as const, value: 1450.4 };
+  expect(filter({ ...metric, attributes: { renderer: "flat" } })).toBeNull();
+  expect(filter({ ...metric, attributes: { renderer: "high", extra: "discard" } })).toMatchObject({
+    unit: "millisecond", value: 1450, attributes: { renderer: "high" },
+  });
+  expect(filter({ ...metric, attributes: { renderer: "low" } })).toBeNull();
+});

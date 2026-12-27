@@ -105,7 +105,7 @@ test("steering over a capsule never marks it by moving or deforming it", () => {
 async function loadRig() {
   const glb = await readFile(new URL("../../public/Santa.glb", import.meta.url));
   // Use the actual GLB vertex buffers. The contact test needs no browser image decoder.
-  const loader = new GLTFLoader().register(() => ({ name: "test", loadTexture: async () => new Texture() }));
+  const loader = new GLTFLoader().register(() => ({ name: "EXT_texture_webp", loadTexture: async () => new Texture() }));
   const { scene } = await loader.parseAsync(new Uint8Array(glb).buffer, "");
   return { scene, rig: new SantaRig(scene) };
 }

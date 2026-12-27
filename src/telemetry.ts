@@ -8,6 +8,9 @@ const renderer = ["flat", "high", "low"] as const;
  * `perPage` bounds the cost of one page load. See docs/MONITORING.md.
  */
 const schema = {
+  "render.scene_ready": {
+    type: "distribution", unit: "millisecond", max: 120_000, perPage: 1, labels: { renderer: ["high", "low"] },
+  },
   "voice.recognition_latency": {
     type: "distribution", unit: "millisecond", max: 20_000, perPage: 50, labels: { mode },
   },

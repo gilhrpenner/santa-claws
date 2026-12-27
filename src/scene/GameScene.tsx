@@ -7,6 +7,7 @@ import {
 import type { GameSceneProps } from "../../shared/contract";
 import { keepMade, openKept } from "./kit/keep";
 import { sceneStatus } from "./view";
+import { record } from "../telemetry";
 import { World } from "./world";
 
 /** The finishing passes once they have loaded. Not `lazy`, which adds 300 ms (see SceneLoader). */
@@ -110,6 +111,13 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
     world.update(getState(), delta * (probe?.speed?.() ?? 1), camera);
     const ready = world.warming === 0;
     gl.domElement.style.opacity = ready ? "1" : "0";
+    if (ready && !sceneStatus.get().ready && !probe) {
+      // The first visible frame is drawn after useFrame. Sample on the next paint opportunity.
+      requestAnimationFrame(() => {
+        if (gl.domElement.isConnected && sceneStatus.get().ready && !document.hidden)
+          record("render.scene_ready", performance.now(), { renderer: quality });
+      });
+    }
     const built = world.santa.ready ? 1 - world.warming * 0.05 : 0.35 + 0.45 * world.santa.downloaded;
     if (built !== sceneStatus.get().built || ready !== sceneStatus.get().ready)
       sceneStatus.set({ ready, built });

@@ -1,15 +1,17 @@
 # Monitoring
 
-The browser sends errors, startup timing and five metrics to Sentry. Without `VITE_SENTRY_DSN` nothing is measured or sent.
+The browser sends errors, startup timing and six metrics to Sentry. Without `VITE_SENTRY_DSN` nothing is measured or sent.
 
 | Metric | Type | Labels | Limit per page load |
 | --- | --- | --- | --- |
 | `voice.recognition_latency` | distribution, ms | `mode` | 50 |
 | `voice.microphone` | counter | `mode`, `result`, `stage` | 20 |
 | `game.grab` | counter | `mode`, `round`, `result` | 60 |
+| `render.scene_ready` | distribution, ms | `renderer` | 1 |
 | `render.frame_time_p95` | distribution, ms | `mode`, `renderer` | 10 |
 | `render.frame_rate` | distribution, frames per second | `mode`, `renderer` | 10 |
 
+- **Scene ready** measures navigation to the frame after the 3D cabinet starts fading in, separately from the page load trace. Only visible 3D views report it, with `high` or `low` quality. Values cap at 120 seconds.
 - `mode` is `solo` or `room`. Metrics also carry the release and environment.
 - **Recognition latency** runs from the start of a yell to its first recognised command, so it includes speaking time. Yells that never become a command are not in it. Warm-up words and the drills are not measured.
 - **Microphone** `result` is `ready` once per attempt, or `denied` (permission), `refused` (no token, or the service said no), `failed` or `timeout` (no answer to the prompt in 30 s). `stage` is `asking`, `connecting`, `live` or `reconnecting`. A hidden tab or an idle disconnect is not a failure.
@@ -22,7 +24,7 @@ The browser sends errors, startup timing and five metrics to Sentry. Without `VI
 
 The SDK requires a trace ID. Each metric gets its own random one, so no stored ID links it to other metrics, to an error or to a player.
 
-A page load sends at most 150 metrics. Every page load is measured, so the total grows with traffic. If that gets expensive, sample whole page loads. Sampling single events would skew the rates.
+A page load sends at most 151 metrics. Every page load is measured, so the total grows with traffic. If that gets expensive, sample whole page loads. Sampling single events would skew the rates.
 
 ## Dashboard
 

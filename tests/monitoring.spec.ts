@@ -60,3 +60,16 @@ test("a refused permission is reported as a microphone failure", async ({ page }
   ]);
   expect(bodies.join()).not.toContain("PRIVATE_SENTINEL");
 });
+
+test("3D readiness reports once after the machine appears", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Needs WebGL 2");
+  const bodies = await capture(page);
+  await page.goto("/");
+  await expect(page.locator("canvas[style*='opacity: 1']")).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await hide(page);
+  const timings = () => metrics(bodies).filter(metric => metric.name === "render.scene_ready");
+  await expect.poll(() => timings().length).toBe(1);
+  expect(timings()[0]!.value).toBeGreaterThan(0);
+  expect(timings()[0]!.labels).toEqual({ renderer: expect.stringMatching(/^(low|high)$/) });
+});
