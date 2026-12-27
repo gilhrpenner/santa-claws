@@ -47,7 +47,7 @@ test("uses room and voice references, dropping an inaudible whisper", () => {
   expect(levels.map(m => m.label)).toEqual(["quiet", "whisper", "whisper", "talk", "scream", "scream"]);
 });
 
-test("minimum 120 ms, then 80 ms below threshold or 12 dB down, 6 dB rearm", () => {
+test("minimum 120 ms, then 100 ms silent or 160 ms at least 12 dB down, 6 dB rearm", () => {
   const detector = new Loudness(calibration);
   const step = (db: number) => detector.step(db).change?.kind;
   expect(step(-50)).toBe("start");
@@ -56,23 +56,56 @@ test("minimum 120 ms, then 80 ms below threshold or 12 dB down, 6 dB rearm", () 
   expect(step(-53)).toBeUndefined();
   expect(step(-20)).toBe("start");
   for (let i = 0; i < 8; i++) step(-20);
-  for (let i = 0; i < 3; i++) expect(step(-32)).toBeUndefined();
+  for (let i = 0; i < 7; i++) expect(step(-32)).not.toBe("end");
   expect(step(-32)).toBe("end");
   expect(step(-27)).toBeUndefined();
   expect(step(-26)).toBe("start");
 });
 
-test("dead zone, throttled changes, 500 ms repeats and a rising personal maximum", () => {
+test("dead zone, quick rises, throttled falls, 500 ms repeats and a rising personal maximum", () => {
   const detector = new Loudness(calibration);
   const step = (db: number) => detector.step(db).change;
   expect(step(-30)).toEqual({ kind: "start", level: 0.6 });
   for (let i = 0; i < 12; i++) expect(step(-24.8)).toBeUndefined();
   expect(step(-24.8)).toBeUndefined();
   expect(step(-22)).toEqual({ kind: "level", level: 0.8 });
-  for (let i = 0; i < 12; i++) expect(step(-5)).toBeUndefined();
+  for (let i = 0; i < 3; i++) expect(step(-5)).toBeUndefined();
+  expect(step(-5)).toEqual({ kind: "level", level: 1 });
+  for (let i = 0; i < 12; i++) expect(step(-14)).toBeUndefined();
+  expect(step(-14)).toEqual({ kind: "level", level: 0.8 });
+  for (let i = 0; i < 3; i++) expect(step(-5)).toBeUndefined();
   expect(step(-5)).toEqual({ kind: "level", level: 1 });
   for (let i = 0; i < 24; i++) expect(step(-5)).toBeUndefined();
   expect(step(-5)).toEqual({ kind: "level", level: 1 });
   detector.reset();
   expect(detector.range.max).toBe(-5);
+});
+
+test("a shout does not flatten the next word, even after a loud tutorial", () => {
+  const voice = new Loudness({ room: -75, whisper: -28, talk: -20, scream: -12 });
+  expect(voice.step(-60).change?.kind).toBe("start");
+  voice.step(-1);
+  for (let i = 0; i < 10; i++) voice.step(-75);
+  expect(voice.step(-12).meter.level).toBe(1);
+});
+
+test("short consonants and the spaces inside a decision keep their audio gate open", () => {
+  const voice = new Loudness(calibration);
+  voice.step(-18);
+  for (let i = 0; i < 6; i++) expect(voice.step(-40).change?.kind).not.toBe("end");
+  expect(voice.step(-21).change?.kind).not.toBe("start");
+  for (let i = 0; i < 14; i++) expect(voice.step(-70, -Infinity, true).change?.kind).not.toBe("end");
+  voice.step(-20, -Infinity, true);
+  for (let i = 0; i < 19; i++) voice.step(-70, -Infinity, true);
+  expect(voice.step(-70, -Infinity, true).change?.kind).toBe("end");
+});
+
+test("speaker spill above the room threshold cannot join two soft words", () => {
+  const voice = new Loudness({ room: -72, whisper: -54, talk: -46, scream: -38 });
+  expect(voice.step(-46, -49).change?.kind).toBe("start");
+  for (let i = 0; i < 15; i++) voice.step(-46, -43);
+  expect(voice.idle).toBe(false);
+  for (let i = 0; i < 10; i++) voice.step(-55, -49);
+  expect(voice.idle).toBe(true);
+  expect(voice.step(-46, -49).change?.kind).toBe("start");
 });

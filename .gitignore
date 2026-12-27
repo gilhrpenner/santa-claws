@@ -21,6 +21,7 @@ recordings/
 *.m4a
 *.mp3
 !public/sounds/**/*.mp3
+!src/sound/clips/*.mp3
 *.aac
 *.ogg
 *.flac

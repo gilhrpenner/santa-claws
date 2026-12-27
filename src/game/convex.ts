@@ -40,8 +40,8 @@ export function connect(client: ConvexReactClient) {
   // The lobby, game and test pages share one registration, even in Strict Mode.
   const turn = (id: string) => ({ ...auth, turnId: id as Id<"turns"> });
   const service: SoloService = {
-    async startTurn() {
-      const snapshot = await deadline(client.mutation(api.turns.startTurn, auth));
+    async startTurn(pile) {
+      const snapshot = await deadline(client.mutation(api.turns.startTurn, { ...auth, pile }));
       const { id, seed, restockMs, phase } = snapshot;
       let log: Input[] = [];
       try {
@@ -51,7 +51,7 @@ export function connect(client: ConvexReactClient) {
       } catch {
         /* Resuming the run also works without a local log. */
       }
-      return { id, seed, restockMs, snapshot, log };
+      return { id, seed, pile: snapshot.pile, restockMs, snapshot, log };
     },
     save(id, log) {
       try {

@@ -1,24 +1,38 @@
 import type { VoiceController, VoiceHandlers, VoiceStatus, Word } from "../../shared/contract";
 import { Assembly, type GetToken, type RecognitionOptions } from "./assembly";
-import { defaults, Loudness, quiet, reference, type Step } from "./loudness";
+import { defaults, Loudness, quiet, reference, type Calibration, type Step } from "./loudness";
 import { AudioGate, type Reading } from "./loudness/frames";
 import processorUrl from "./loudness/worklet.ts?worker&url";
-import { Matcher, type Signal } from "./matcher";
+import { Matcher, type GameTurn, type Signal } from "./matcher";
+import { WarmUp } from "./warmUp";
+import type { Decision } from "./words";
 
 type Options = RecognitionOptions & {
   endpointMs?: number;
   noiseSuppression?: boolean;
   localOnly?: boolean;
+  /** What the page itself may be adding to the mic, in decibels. */
+  spill?: () => number;
   onQueue?: (queue: string[]) => void;
   onDb?: (db: number) => void;
   onClipFrame?: (frame: Int16Array<ArrayBuffer>, rate: number) => void;
 };
 
-// Keep the shared controller usable as-is. Room clients can additionally report
-// a rejected server write using the original word event's yell number and word.
+type GameVoice = VoiceController & {
+  /** Reports a rejected server write with the original word event's yell number and word. */
+  rejectWord: (yell: number, word: Word) => void;
+  beginDecision: (choose: (choice: Decision) => void) => void;
+  /** Listens for the commands before play. Words arrive through `onHeard`, never as events. */
+  warmUp: () => void;
+  /** Ends the warm-up. The mic is then ready. */
+  endWarmUp: () => Calibration | undefined;
+  /** Call before `start`. */
+  tune: (levels: Calibration) => void;
+};
+
 export function createVoiceController(
   handlers: VoiceHandlers, getToken: GetToken, options: Options = {},
-): VoiceController & { rejectWord: (yell: number, word: Word) => void } {
+): GameVoice {
   const matcher = new Matcher(options.endpointMs);
   const gate = new AudioGate();
   const calibration = { ...defaults };
@@ -37,8 +51,12 @@ export function createVoiceController(
   let finishStart: (() => void) | undefined;
   let capture: { step: Step; readings: number[]; done: () => void } | undefined;
   let watchdog: ReturnType<typeof setInterval> | undefined;
+  let muted: ReturnType<typeof setTimeout> | undefined;
   let lastReading = 0;
   let lastQueue = "";
+  let choose: ((choice: Decision) => void) | undefined;
+  let warm: WarmUp | undefined;
+  let warmYell: number | undefined;
 
   function dispatch(signal: Signal) {
     const effects = matcher.dispatch(performance.now(), signal);
@@ -59,8 +77,19 @@ export function createVoiceController(
           break;
         case "resync":
           break;
+        case "decision":
+          choose?.(effect.choice);
+          break;
+        case "heard": {
+          const { id, yell, words, level } = effect;
+          handlers.onHeard?.({ id, yell, words, level });
+          break;
+        }
         default:
-          handlers.onEvent(effect);
+          if (choose) break;
+          if (!warm) handlers.onEvent(effect);
+          else if (effect.kind === "word") warm.word(effect.yell, effect.word);
+          else warmYell = effect.kind === "hold" ? effect.yell : undefined;
       }
     }
     if (options.onQueue) {
@@ -129,21 +158,34 @@ export function createVoiceController(
         done();
       }
     }
-    const { meter, change } = (listening ? detector : preview).step(reading);
+    // Between warm-up words, keep up with the sound of the room.
+    if (warm && listening && detector.idle) detector.retune(warm.listening);
+    const { meter, change } = (listening ? detector : preview).step(reading, options.spill?.(), !!choose);
     handlers.onMeter(meter);
     if (listening && change) dispatch(change);
     else if (listening || session?.ready) dispatch({ kind: "tick" });
+    if (listening) warm?.read(reading, warmYell);
   }
 
   function hideLocal(event: Event) {
     if (event.type === "pagehide" || document.hidden) void stop();
   }
 
+  function levels(value: Calibration) {
+    Object.assign(calibration, value);
+    detector = new Loudness(calibration);
+    preview = new Loudness(calibration);
+    calibrated = true;
+  }
+
   async function release() {
     generation++;
+    choose = undefined;
+    warm = warmYell = undefined;
     finishStart?.();
     finishStart = undefined;
     clearInterval(watchdog);
+    clearTimeout(muted);
     document.removeEventListener("visibilitychange", hideLocal);
     window.removeEventListener("pagehide", hideLocal);
     capture?.done();
@@ -193,7 +235,17 @@ export function createVoiceController(
       });
       const [source] = await Promise.all([mic, audio.resume(), audio.audioWorklet.addModule(processorUrl)]);
       if (id !== generation) return;
-      source.getAudioTracks()[0].onended = fail;
+      const [track] = source.getAudioTracks();
+      if (!track || track.readyState === "ended") return fail();
+      track.onended = fail;
+      // A brief OS interruption can mute, then restore, a healthy track.
+      const checkMute = () => {
+        if (id !== generation) return;
+        clearTimeout(muted);
+        if (track.muted) muted = setTimeout(fail, 2500);
+      };
+      track.onmute = track.onunmute = checkMute;
+      checkMute();
       worklet = new AudioWorkletNode(audio, "santa-voice", {
         channelCount: 1, channelCountMode: "explicit", numberOfOutputs: 0,
       });
@@ -228,6 +280,24 @@ export function createVoiceController(
     }
   }
 
+  function beginTurn(turn: GameTurn) {
+    armed = false;
+    worklet?.port.postMessage(String(++boundary));
+    detector.reset();
+    gate.silence(true);
+    dispatch({ kind: "turn", ...turn });
+    inTurn = true;
+    session?.setTurn(true);
+  }
+
+  function endTurn() {
+    inTurn = false;
+    dispatch({ kind: "leave" });
+    gate.silence(true);
+    choose = undefined;
+    session?.setTurn(false);
+  }
+
   return {
     start, stop,
     async calibrate(step) {
@@ -235,25 +305,35 @@ export function createVoiceController(
       handlers.onStatus("calibrating");
       await new Promise<void>(done => { capture = { step, readings: [], done }; });
     },
+    beginDecision(onChoice) {
+      if (!worklet || capture || inTurn) return;
+      choose = onChoice;
+      beginTurn({ turnId: "decision", followUpGrab: false, deciding: true });
+    },
+    warmUp() {
+      if (!worklet || capture || inTurn) return;
+      warm ??= new WarmUp();
+      warmYell = undefined;
+      beginTurn({ turnId: "warm-up", followUpGrab: true, every: true });
+    },
+    endWarmUp() {
+      if (!warm) return;
+      const result = warm.result;
+      endTurn();
+      warm = warmYell = undefined;
+      levels(result ?? defaults);
+      if (options.localOnly || session?.ready) handlers.onStatus("ready");
+      return result ?? defaults;
+    },
+    tune: levels,
     beginTurn(turn) {
       if (!worklet || capture) return;
       const skipped = !calibrated;
       calibrated = true;
-      armed = false;
-      worklet.port.postMessage(String(++boundary));
-      detector.reset();
-      gate.silence(true);
-      dispatch({ kind: "turn", ...turn });
-      inTurn = true;
-      session?.setTurn(true);
+      beginTurn(turn);
       if (skipped && (options.localOnly || session?.ready)) handlers.onStatus("ready");
     },
-    endTurn() {
-      inTurn = false;
-      dispatch({ kind: "leave" });
-      gate.silence(true);
-      session?.setTurn(false);
-    },
+    endTurn,
     rejectWord(yell, word) { dispatch({ kind: "rejected", yell, word }); },
   };
 }

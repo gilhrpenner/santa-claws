@@ -6,18 +6,19 @@ import { createVoiceController } from "./index";
 import { quiet } from "./loudness";
 import { voiceToken } from "./token";
 import { wav } from "./wav";
+import { spoken } from "./words";
 import "./demo.css";
 
 const steps = [
   ["room", "Stay quiet for a moment."],
   ["whisper", "Whisper “left” or “right” close to the mic."],
-  ["talk", "Say “forward” or “back” in your normal voice."],
+  ["talk", "Say “front” or “back” in your normal voice."],
   ["scream", "Give your loudest comfortable “grab”."],
 ] as const;
 const problems: Partial<Record<VoiceStatus, string>> = {
-  denied: "Microphone access was denied. Allow access or play with keys.",
-  refused: "Voice unavailable. Check the server settings or limits, try the local meter, or play with keys.",
-  failed: "Voice disconnected. Try again or play with keys.",
+  denied: "Allow microphone access in your browser settings, then retry.",
+  refused: "Voice unavailable. Check the server settings or limits, or try the local meter.",
+  failed: "Voice disconnected. Check your mic and connection, then retry.",
 };
 type Result = { yell: number; word: Word; ms: number };
 
@@ -163,7 +164,7 @@ export default function VoiceDemo({ connection }: { connection?: Connection }) {
                 </button>
               </>}
               {canTest && (live || step === steps.length) && <>
-                <p>{live ? (pilot ? "Try “left”, “right”, “forward” and “back”, then hold “left” straight into “grab”." : "Try “left”, “right”, “forward” and “back”. Only the pilot can grab.") : "Ready for a test turn."}</p>
+                <p>{live ? (pilot ? "Try “left”, “right”, “front” and “back”, then hold “left” straight into “grab”." : "Try “left”, “right”, “front” and “back”. Only the pilot can grab.") : "Ready for a test turn."}</p>
                 <button onClick={toggleTurn}>{live ? "End test" : "Start test"}</button>
               </>}
               {!canTest && <p>{status === "asking" ? "Allow microphone access to start." : "Waiting for AssemblyAI…"}</p>}
@@ -185,7 +186,7 @@ export default function VoiceDemo({ connection }: { connection?: Connection }) {
             <div className="voice-queue">Queue · {queue.join(" → ") || "empty"}</div>
             <h3>Recognised words</h3>
             {results.length ? <ul>{results.map(({ yell, word, ms }) => (
-              <li className="voice-row" key={yell + word}><span>#{yell} &nbsp; {word}</span><b>{ms} ms</b></li>
+              <li className="voice-row" key={yell + word}><span>#{yell} &nbsp; {spoken[word]}</span><b>{ms} ms</b></li>
             ))}</ul> : <p className="voice-note">Word and time from yell start will appear here.</p>}
           </section>
         </div>

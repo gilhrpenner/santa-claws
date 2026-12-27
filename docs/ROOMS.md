@@ -1,39 +1,44 @@
-# Scream-Off
+# Claw Rush
 
-Run `npm ci`, then `npm run dev:convex -- --run slots:seedSamples` and `npm run dev` in separate terminals. On a shared machine, add free `--local-cloud-port` and `--local-site-port` values to the Convex command. Open Scream-Off, create a room and share the link or five-character code. Use separate browser profiles to play more than one seat on a computer. Tabs within one profile share a player.
+Create a private room, then share the link or five-character code with one to
+three friends. Use separate browser profiles for separate players on the same
+computer. Tabs in one profile share a player.
 
-Ready up in the lobby. The host starts once at least two people are present and all are ready. Two players pilot twice each. Three or four players pilot once each. Each turn has a countdown and 15 seconds to grab. Hold a direction and release to push, or yell a direction. Only the pilot can grab, including with Space. Yelling works best apart and with headphones. See [voice setup](VOICE.md) for the optional recognizer.
+Allow microphone access when you ready up in the lobby. The host starts once two to four people are present and all are ready. After a six second introduction everyone plays at once for 30 seconds, each with their own Santa over the same pile. Say left, right, front or back to steer and grab to dive, as often as you like. A dive takes two seconds. See [voice setup](VOICE.md) for the required AssemblyAI settings.
 
-Catches pay the pilot the price of the toy. On a miss or slip, the greatest total force applied by a saboteur in the last five seconds earns half the midpoint of the nearest band ($12.50, $137.50 or $750). Tied shoves split that award down to whole cents. Nobody earns a shove award without pushing. The highest total haul wins, including shared wins for ties.
+A ball goes to the first grab that reaches the server. Anyone else who went for it sees it slip away. The stand refills after three seconds. Nobody sees what is inside a ball until the end, when all cards are revealed. Most balls wins, the total price breaks ties, and exact ties share the win. Nobody wins without a ball.
 
 ## How rooms work
 
-- Convex stores up to four seats with a stable colour per seat. A turn freezes the player order with the pilot first. The server derives the role from the existing anonymous player secret. Turn inputs have independent per-player sequence indexes and separate rate limits for holds and words. A valid end bypasses both limits and the one-second age check.
-- Rooms stock a separate machine from the same approved or sample catalogue as solo. Settlement replays the sorted log in the grab or timeout mutation, checks the slot generation, rolls once and schedules any refill. During the flight, the public snapshot includes the outcome and landing tick. The toy and score stay private until the scheduled unwrap. Room catches never appear in the solo feed or rankings.
-- All eight two-second buckets subscribe at turn start. Each client displays the server clock 150 ms behind, predicting only its own level, charge, breath and shove feedback. Late inputs replay from half-second checkpoints. Corrections ease into the displayed pose. Reload rejoins by code and restores the log before enabling input. The mic stays off after reload.
-- Heartbeats run every ten seconds. After 25 seconds away, a host hands off and future pilot slots are skipped. A turn already in progress always finishes on its own timer. Leaving explicitly gives up the seat. The last departure closes the room. A periodic check also closes abandoned rooms after two minutes or idle lobbies and scoreboards after ten minutes. Old logs are reclaimed in batches.
+- Convex stores up to four seats with a stable colour per seat, and one race document per match. The server derives the player from the existing anonymous player secret.
+- The server picks a filling for each match, so every player sees the same balls in the same places. Rooms stock a separate machine from the same catalogue as solo. Room catches never appear in the solo feed or rankings.
+- `shared/race.ts` holds the rules. A race is a chain of attempts per player. The browser simulates its own Santa without delay and sends that attempt's inputs with each grab. `races.grab` replays them, judges the landing against the live pile and awards the ball in the same transaction. The browser never states a result. After a catch he restarts at the chute, otherwise where he dived.
+- A grab must reach the server before the buzzer, within 1.5 seconds of its own tick and at most 250 ms ahead of the server clock. The flight may finish after the buzzer. As in solo, a modified browser could still send inputs nobody yelled.
+- During the race the public snapshot has the balls each player has collected, but no names or prices. A scheduled job publishes them 2.15 seconds after the buzzer.
+- Reload rejoins by code and restores the clock, the collected balls and the start of the current attempt.
+- Heartbeats run every ten seconds. After 25 seconds away, a host hands off. Leaving gives up the seat but keeps the balls. The last departure closes the room. A periodic check also closes abandoned rooms after two minutes or idle lobbies and scoreboards after ten minutes.
 
 ## Local checks
 
-- `npm test` covers the server, ownership, rates, scoring, replay, late inputs and cleanup.
-- `npm run test:e2e:convex` starts Vite against the running local anonymous backend. It plays a keyboard match in three independent Chromium contexts, including a portrait viewport and a reload. A separate synthetic controller checks pilot-only voice follow-ups and rejected words. No microphone or paid token is needed.
-- `npm run bots -- ABCDE 3` fills an existing lobby with three ready bots. Use one or two for a smaller match. The script and benchmark are outside the app bundle and refuse non-local or non-anonymous deployments.
-- `npm run bots` runs three independent four-player matches concurrently. `npm run bots -- --measure` runs them in sequence on a dedicated idle backend so Convex log totals can be attributed to each lag range. This takes about 4½ minutes. No raw logs are saved.
+Run `npm ci`, then `npm run dev:convex -- --run slots:seedSamples` and
+`npm run dev` in separate terminals. Use the anonymous local backend for tests.
 
-Each range adds round-trip latency split between sending an input and receiving bucket updates. Each match includes three explicit grabs and one timeout. Each client compares the exact replayed landing, grip, position, result, awards and resulting scores using the server-revealed roll and toy. The four full results must also match one another. Latency is the later of another client's receipt and the scheduled display tick, measured from sending a word. The benchmark samples the displayed trolley at 60 Hz and separately counts same-tick corrections before smoothing. Half the narrowest slot spacing is 0.85 world units.
+- `npm test` checks the game rules and backend.
+- `npm run test:e2e:convex` runs muted browser tests against the local backend.
+- [Four cloud browsers](ANCHOR.md) describes the separate live microphone test.
 
-The client counts input mutations, heartbeats and live query deliveries. Payload KiB measures their JSON, including input arguments and responses, excluding transport overhead and setup. In measured mode, function counts come from local Convex completion events for rooms, room inputs and slot refills, including scheduled work and unchanged queries. Database KiB sums logged read and write bytes. These are local observations, not cloud billing figures.
+## Local bots
 
-## Local measurements
+Run `npm run bots -- ABCDE 3` with your local room code to add up to three
+ready players. Use `npm run bots` for independent races with two, three and four
+players. The bots replay inputs and compare standings under simulated round-trip
+delays of 0, 50–150 and 150–400 ms. Use `npm run bots -- --measure` on an idle
+local backend for sequential four-player measurements.
 
-A Dec 26 run against local anonymous Convex used four clients and four turns per range. Each row includes three pilot grabs and one timer drop. No inputs were rejected in these matches. The server tests separately exercise rejection reasons.
+## Timing
 
-| Added round trip | Full matches by turn | Visibility p50 / p90 | Jumps / frames | Functions / turn | Client KiB / turn | Database KiB / turn |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0 ms | 4/4 | 162 / 169 ms | 0 / 18,704 | 818 | 168 | 3,950 |
-| 50–150 ms | 4/4 | 211 / 230 ms | 0 / 19,311 | 818 | 168 | 3,944 |
-| 150–400 ms | 4/4 | 311 / 357 ms | 0 / 19,282 | 812 | 166 | 3,893 |
-
-## Deployment
-
-Deploy the Convex schema and functions with the matching frontend. Set the app's Convex URL and [publish the approved pile](SOLO.md) before opening rooms. Existing voice settings are sufficient. No room-specific keys, components, bot endpoints or data migration are required. Real microphones, phone networks and cloud latency still need a live check.
+Convex sets the start six seconds ahead to make room for the spoken countdown.
+Each browser simulates movement locally and submits the attempt's inputs with
+the grab. Convex replays the inputs against the current pile and awards a ball
+in one transaction. The next attempt opens two seconds after the grab.
+The reveal starts 2.15 seconds after time runs out so the last flight can land.

@@ -42,6 +42,7 @@ const height = (x: number, z: number) => {
 
 export class Outside implements Part {
   readonly root = new Group();
+  private sky = new Group();
   private moon = new Group();
   private guest: Group;
   private lights: Bulbs;
@@ -91,7 +92,8 @@ export class Outside implements Part {
     dome.position.set(40, 26, -96);
     dome.rotation.y = -0.235;
     dome.renderOrder = -10;
-    this.root.add(dome);
+    this.sky.add(dome);
+    this.root.add(this.sky);
 
     const moonFace = studio.paint(256, 256, (ctx) => {
       const g = ctx.createRadialGradient(108, 100, 10, 128, 128, 126);
@@ -114,13 +116,17 @@ export class Outside implements Part {
     const moonHalo = new Mesh(new PlaneGeometry(46, 46), studio.light(studio.textures.radial, "#7fa2ff", 0.42));
     moonHalo.position.z = -1;
     this.moon.add(moonHalo, moon);
-    this.root.add(this.moon);
+    this.sky.add(this.moon);
 
     const land = new PlaneGeometry(190, 112, 110, 70);
     land.rotateX(-Math.PI / 2);
     const at = land.attributes.position!;
     for (let i = 0; i < at.count; i++) {
-      const z = at.getZ(i) - 36;
+      // Stretch only the distant snow so the orbit never exposes the edge.
+      const row = at.getZ(i) - 36;
+      const z = row + Math.max(0, row - 12) ** 2 * 1.8 + Math.min(0, row + 76) * 2;
+      const x = at.getX(i);
+      at.setX(i, x + Math.sign(x) * Math.max(0, Math.abs(x) - 70) * 2);
       at.setZ(i, z);
       at.setY(i, height(at.getX(i), z));
     }
@@ -389,7 +395,7 @@ export class Outside implements Part {
 
   /** Keeps the moon in whatever sky the machine leaves free. */
   arrange({ tall }: Layout) {
-    this.moon.position.set(mix(-31, 20, tall), mix(21, 37, tall), -92);
+    this.moon.position.set(mix(-31, 20, tall), mix(15.5, 30, tall), -92);
     this.moon.scale.setScalar(mix(1, 0.8, tall));
     // On phones the snowman comes round to the front, or nobody would see the coat.
     this.guest.position.set(tall > 0.5 ? -5.3 : 10.9, GROUND - 0.1, tall > 0.5 ? 7.4 : 0.6);
@@ -399,6 +405,7 @@ export class Outside implements Part {
 
   update(stage: Stage, camera: PerspectiveCamera) {
     const { time } = stage;
+    this.sky.rotation.y = Math.atan2(camera.position.x, camera.position.z) + 0.235;
     this.lights.light((i) => 0.45 + 0.55 * Math.max(0, Math.sin(time * 1.6 + (i % 5) * 1.26)));
     this.lantern.color.set("#ffc873").multiplyScalar(1.9 + 0.12 * Math.sin(time * 9) + 0.08 * Math.sin(time * 23));
     const uniforms = (this.flakes.material as ShaderMaterial).uniforms;

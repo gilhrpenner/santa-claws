@@ -1,6 +1,10 @@
 import { Mixer } from "./mixer";
 
 const preference = "santa-claws.muted";
+// From a speaker to a mic beside it, without the browser's echo cancellation, plus some margin.
+export const SPEAKER_DB = -17;
+export const CROWD_DB = -10;
+export const SPILL_MS = 260;
 
 function readMuted() {
   try {
@@ -29,6 +33,24 @@ class Session {
     if (this.context?.state === "running") return this.mixer;
   }
 
+  /** Friends with their own speakers are around the same table. */
+  crowded = false;
+  private heard = -Infinity;
+  private heardAt = 0;
+  /**
+   * The loudest this output can have reached an open mic lately, in decibels. Speakers and the
+   * air between take a while, so a sound counts for a moment longer than it plays.
+   */
+  spill = () => {
+    const now = performance.now();
+    const loud = this.running?.loudness ?? -Infinity;
+    if (loud >= this.heard || now - this.heardAt > SPILL_MS) {
+      this.heard = loud;
+      this.heardAt = now;
+    }
+    return this.heard + (this.crowded ? CROWD_DB : SPEAKER_DB);
+  };
+
   toggle() {
     this.muted = !this.muted;
     try {
@@ -48,13 +70,20 @@ class Session {
     void this.context.resume().catch(() => {});
   };
 
+  // Browsers blocking autoplay resume on the next gesture.
+  startMenu() {
+    if (!this.context) this.unlock();
+  }
+
   private unlock = () => {
     if (this.muted || this.hidden || document.hidden) return;
     if (!this.context || this.context.state === "closed") {
       try {
         const context = new AudioContext();
         this.context = context;
-        this.output = new Mixer(context);
+        const output = new Mixer(context);
+        this.output = output;
+        setTimeout(() => this.prepare(output), 60);
         context.onstatechange = () => {
           if (context.state === "running" || context.state === "closed") return;
           this.output?.clear();
@@ -73,6 +102,14 @@ class Session {
     }
     this.resume();
   };
+
+  /** One sound at a time, so building them never holds up a frame for long. */
+  private prepare(output: Mixer) {
+    if (output !== this.output || !output.prepare()) return;
+    const next = () => this.prepare(output);
+    if (typeof requestIdleCallback === "function") requestIdleCallback(next, { timeout: 400 });
+    else setTimeout(next, 40);
+  }
 
   private visibility = (event: Event) => {
     this.hidden = document.hidden || event.type === "pagehide";

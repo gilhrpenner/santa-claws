@@ -15,6 +15,7 @@ import {
   PointLight,
   Scene,
   SpotLight,
+  Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
@@ -24,14 +25,14 @@ import { createStudio, fillSoft, type Studio } from "./kit/materials";
 import { Cabinet } from "./parts/cabinet";
 import { Crane } from "./parts/crane";
 import { Effects } from "./parts/effects";
-import { Elf } from "./parts/elf";
-import { Marker } from "./parts/marker";
+import { Grinch } from "./parts/grinch";
 import { Outside } from "./parts/outside";
 import { Pile } from "./parts/pile";
 import { Presents } from "./parts/presents";
 import { Santa } from "./parts/santa";
 import { Toys } from "./parts/toys";
 import { INNER_X, INNER_Z, layoutFor, Stage, type Layout } from "./stage";
+import { tellHits, view } from "./view";
 
 /** Height of the main lamp. */
 const LAMP = 100;
@@ -84,6 +85,7 @@ export class World {
   private lights: { key: SpotLight; fill: PointLight };
 
   constructor(renderer: WebGLRenderer, scene: Scene, readonly quality: SceneQuality) {
+    this.stage.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fine = quality === "high";
     // Warm lamps inside the cabinet, a cold moonlit sky and a string of lamps outside.
     const warm = glowBox(renderer, "#4a3426", [
@@ -111,7 +113,7 @@ export class World {
     const sky = new HemisphereLight("#7fa0ff", "#33406e", 0.2);
     const moon = new DirectionalLight("#8fb2ff", 1.15);
     moon.position.set(-14, 20, -16);
-    // The lamp in the lid hangs so high that shadows fall straight down: his is the aim.
+    // Overhead lamp inside the cabinet.
     // A soft-edged stencil keeps it inside the glass. It must stay the first spotlight.
     const key = new SpotLight("#ffe3bf", 4.4, 0, 0.09, 0, 0);
     key.map = this.studio.paint(256, 256, (ctx) => {
@@ -144,9 +146,8 @@ export class World {
     this.add(new Crane(this.studio, fine));
     this.add(new Pile(this.studio, fine));
     this.add(new Presents(this.studio, fine));
-    this.add(new Marker(this.studio));
     this.add(new Toys(this.studio, fine));
-    this.add(new Elf(this.studio, fine));
+    this.add(new Grinch(this.studio));
     this.add(new Effects(this.studio, fine));
   }
 
@@ -170,7 +171,10 @@ export class World {
     for (const { object, ...was } of this.backstage) Object.assign(object, was);
     this.backstage.length = 0;
     this.resize(camera.aspect);
+    this.stage.curtain = this.warming > 0;
     this.stage.update(state, dt);
+    tellHits(this.stage.hits);
+    if (view.party) this.cheer();
     this.santa.update(this.stage);
     for (const part of this.parts) part.update?.(this.stage, camera);
     this.lens.update(camera, this.stage.layout, this.stage, camera.aspect);
@@ -178,9 +182,19 @@ export class World {
     this.rehearse();
   }
 
+  /** Confetti over the winners, a handful at a time. */
+  private cheer() {
+    const { time, dt, layout } = this.stage;
+    const beat = 0.7;
+    if (Math.floor(time / beat) === Math.floor((time - dt) / beat)) return;
+    const turn = Math.floor(time / beat);
+    const at = new Vector3(Math.sin(turn * 2.4) * 4.6, layout.railY - 2.5 - (turn % 3) * 1.6, 5.4);
+    this.stage.burst({ kind: "confetti", at, power: 0.8 });
+  }
+
   /** Puts everything on stage for one hidden frame, so no prop compiles its shaders mid-show. */
   private rehearse() {
-    if (this.warming === 0) return;
+    if (this.warming === 0 || !this.santa.ready) return;
     this.warming--;
     if (this.warming !== 1) return;
     this.root.traverse((object) => {

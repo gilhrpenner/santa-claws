@@ -8,9 +8,9 @@ test("offline replay compares splits and scripted finals without speech recognit
   const words = [{ at: 200, word: "left" }, { at: 900, word: "grab" }] as const;
   const run = (endpointMs: number, delayMs = 0, saboteur = false) =>
     replay(clip, { endpointMs, delayMs, saboteur, words: [...words] });
-  expect(run(500)).toMatchObject({ starts: 1, endpoints: [520, 1080], commands: 2 });
-  expect(run(700)).toMatchObject({ starts: 1, endpoints: [720, 1080], commands: 2 });
-  expect(run(1200)).toMatchObject({ starts: 1, endpoints: [1080], commands: 2 });
+  expect(run(500)).toMatchObject({ starts: 1, endpoints: [520, 1020, 1100], commands: 2 });
+  expect(run(700)).toMatchObject({ starts: 1, endpoints: [720, 1100], commands: 2 });
+  expect(run(1200)).toMatchObject({ starts: 1, endpoints: [1100], commands: 2 });
   expect(run(500, 1201).commands).toBe(0);
-  expect(run(500, 0, true)).toMatchObject({ endpoints: [520], commands: 1 });
+  expect(run(500, 0, true)).toMatchObject({ endpoints: [520, 1020, 1100], commands: 1 });
 });

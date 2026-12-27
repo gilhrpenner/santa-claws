@@ -33,6 +33,8 @@ type Env = {
   readonly ASSEMBLYAI_API_KEY: string | undefined;
   readonly FIRECRAWL_API_KEY: string | undefined;
   readonly VOICE_ENABLED: string | undefined;
+  readonly WORKOS_API_KEY: string | undefined;
+  readonly WORKOS_CLIENT_ID: string | undefined;
 };
 
 /**

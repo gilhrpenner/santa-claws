@@ -1,43 +1,61 @@
-import type { Word } from "../../shared/contract";
+import type { Direction, HeardWord, Word } from "../../shared/contract";
 
-// Match complete command phrases, never search conversation for a keyword.
-const forms: [Word, RegExp][] = [
-  ["left", /^(?:left|lef|lft)+$/],
-  ["right", /^(?:right|righ|rite|write|wright|rait|ryte)+$/],
-  [
-    "forward",
-    /^(?:forwards?|fowards?|forewards?|fourwards?|forwords?|forewords?|forwar|forwa|forw|frwd)+$/,
-  ],
-  ["back", /^(?:back(?:wards?)?|bak|bac|bck)+$/],
-  ["grab", /^(?:grab|gra|grb)+$/],
-];
+/** What players say for each command. */
+export const spoken: Record<Word, string> = {
+  left: "left",
+  right: "right",
+  // The rail uses travel directions. Players name the cabinet face (+Z) or rear (-Z).
+  back: "front",
+  forward: "back",
+  grab: "grab",
+};
+export const directions: readonly Direction[] = ["left", "right", "back", "forward"];
 
-// Heard for stretched yells in tests. Only a lone, finished yell counts, and
-// never for "grab", which would end someone's turn.
-const misheard: Record<string, Word> = { let: "left", leave: "left", leaf: "left", riot: "right" };
+export const tutorialWords: readonly Word[] = [...directions, "grab"];
+export type Decision = "keep" | "jackpot";
 
-export function commands(text: string, final = true): Word[] {
-  const words: Word[] = [];
-  const tokens =
+/** A card can be traded away. Only accept the entire button label on a final. */
+export function decision(text: string): Decision | undefined {
+  const phrase = text.toLowerCase().trim().replace(/[.!]+$/, "").replace(/\s+/g, " ");
+  if (phrase === "keep it") return "keep";
+  if (phrase === "try for jackpot") return "jackpot";
+}
+
+/** The commands in a transcript, and its words as a player would read them. */
+export function listen(text: string, final = true): { commands: Word[]; heard: HeardWord[]; incomplete?: boolean } {
+  const commands: Word[] = [];
+  const said =
     text
       .toLowerCase()
       .replace(/(\p{L})-(?=\p{L}(?:-|\b))/gu, "$1")
-      .match(/[\p{L}\p{N}]+/gu)
-      ?.map((token) => token.replace(/(.)\1+/gu, "$1")) ?? [];
-  if (final && tokens.length === 1 && Object.hasOwn(misheard, tokens[0])) return [misheard[tokens[0]]];
+      .match(/[\p{L}\p{N}]+(?:['’]\p{L}+)*/gu) ?? [];
+  const tokens = said.flatMap((word) => word.split(/['’]/)).map((token) => token.replace(/(.)\1+/gu, "$1"));
+  // Nothing in the phrase counts. A partial may still turn into a command.
+  const ignored = { commands: [], heard: final ? said.map((word) => ({ text: word, word: null })) : [] };
   let start = 0;
   if (tokens[0] === "hey" && tokens[1] === "santa") start++;
   if (tokens[start] === "santa") start++;
   if (tokens[start] === "go") start++;
-  for (const token of tokens.slice(start)) {
-    const word = forms.find(([, pattern]) => pattern.test(token))?.[0];
-    if (!word) return [];
-    // A partial "go grab" may still become "go grab lunch". Let steering
-    // react immediately, but wait for the endpoint before committing a drop.
-    if (!final && word === "grab") continue;
-    if (!final && /^(?:lef|righ|forw|forwa|forwar|bac)$/.test(token)) return [];
-    if (word === "grab" && start && !/^(?:grab)+$/.test(token)) return [];
-    if (words.at(-1) !== word) words.push(word);
+  const heard: HeardWord[] = said.slice(0, start).map((word) => ({ text: word, word: null }));
+  for (let i = start; i < tokens.length; i++) {
+    // Recognition can join a rapid series into one token. Consume the whole
+    // token or reject the phrase, so ordinary words cannot trigger a drop.
+    let token = tokens[i];
+    while (token) {
+      const word = tutorialWords.find((key) => token.startsWith(spoken[key]));
+      if (!word) {
+        if (!final && i === tokens.length - 1 && tutorialWords.some((key) => spoken[key].startsWith(token))) {
+          return { commands, heard: commands.length ? heard : [], incomplete: true };
+        }
+        return ignored;
+      }
+      token = token.slice(spoken[word].length);
+      // A partial "go grab" can still become "go grab lunch".
+      if (word === "grab" && !final) return { commands, heard: commands.length ? heard : [] };
+      if (word === "grab" && commands.at(-1) === word) continue;
+      commands.push(word);
+      heard.push({ text: spoken[word], word });
+    }
   }
-  return words;
+  return { commands, heard: commands.length || final ? heard : [] };
 }

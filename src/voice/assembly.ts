@@ -1,5 +1,6 @@
 import type { VoiceStatus } from "../../shared/contract";
 import type { TurnMessage } from "./matcher";
+import { spoken } from "./words";
 
 const MODEL = "assemblyai-stt-3-7-realtime-agent";
 const TERMINATE = JSON.stringify({ type: "Terminate" });
@@ -102,7 +103,7 @@ export class Assembly {
     this.handlers.status(status);
   }
 
-  // Used for an undrainable endpoint queue. Keys take over for this turn.
+  // An undrainable endpoint queue can no longer deliver commands reliably.
   resyncFailed() {
     this.disconnect();
     this.retryAfterTurn = true;
@@ -134,7 +135,7 @@ export class Assembly {
         encoding: "pcm_s16le",
         inactivity_timeout: "30",
       });
-      if (this.options.keyterms ?? true) params.set("keyterms_prompt", JSON.stringify(["left", "right", "forward", "back", "grab"]));
+      if (this.options.keyterms ?? true) params.set("keyterms_prompt", JSON.stringify(Object.values(spoken)));
       if (this.options.noContext) params.set("previous_context_n_turns", "0");
       const ws = new WebSocket("wss://streaming.assemblyai.com/v3/ws?" + params);
       this.ws = ws;

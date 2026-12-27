@@ -13,6 +13,8 @@ type Handle = {
   /** Fast-forwards a phase to an exact moment and holds it there, for repeatable screenshots. */
   hold: (what: Script, seconds: number) => void;
   pin: (pins: Partial<SceneState>) => void;
+  /** Empties the machine and rains in the filling with this seed. */
+  fill: (seed: number) => void;
   toy: (index: number) => void;
   speed: (value: number) => void;
   held: () => boolean;
@@ -27,7 +29,7 @@ declare global {
 
 /**
  * `?demo=scene`: every phase on made-up state. Add `&quality=low`, `&ui=0` or `&phase=coal`.
- * `&play=1` plays one good round of about 15 seconds without the panel, and stops on the prize.
+ * `&play=1` plays one good round of about 12 seconds without the panel, and stops on the prize.
  */
 export default function SceneDemo() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -71,6 +73,12 @@ export default function SceneDemo() {
       },
       pin: (pins) => {
         puppet.pins = { ...puppet.pins, ...pins };
+      },
+      fill: (seed) => {
+        puppet.play("attract");
+        puppet.state.pile = seed;
+        stopAt.current = Infinity;
+        speed.current = 1;
       },
       toy: (index) => {
         puppet.prizeIndex = index;

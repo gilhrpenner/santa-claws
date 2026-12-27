@@ -18,9 +18,9 @@ export default defineConfig({
   outputDir: "test-results/convex",
   use: { baseURL, browserName: "chromium", trace: "off", video: "off", screenshot: "off" },
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --strictPort --port " + port,
+    command: "npm run dev -- --bypass-lock --host 127.0.0.1 --strictPort --port " + port,
     url: baseURL,
-    env: { VITE_SENTRY_DSN: "", VITE_CONVEX_URL: env.VITE_CONVEX_URL },
+    env: { VITE_PLAYWRIGHT_SILENT: "1", VITE_SENTRY_DSN: "", VITE_CONVEX_URL: env.VITE_CONVEX_URL, VITE_WORKOS_CLIENT_ID: "client_test" },
     timeout: 30_000,
   },
 });

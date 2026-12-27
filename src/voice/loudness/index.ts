@@ -15,7 +15,8 @@ export function reference(step: Step, readings: number[]) {
 export function profile({ room, whisper, talk, scream }: Calibration) {
   const hasWhisper = whisper - room >= 6 && whisper < talk;
   const low = Math.max(room + 6, hasWhisper ? whisper : talk);
-  const start = Math.max(room + 4, (room + low) / 2);
+  // A loud tutorial in a quiet room should not lock out a much softer call.
+  const start = Math.max(room + 4, Math.min(hasWhisper ? room + 10 : low, (room + low) / 2));
   const normal = hasWhisper ? Math.max(low + 2, talk) : low;
   return { hasWhisper, low, start, normal, max: Math.max(normal + 2, scream) };
 }
@@ -37,35 +38,61 @@ function level(db: number, range: Range, previous: number) {
 
 export const quiet = { label: "quiet", level: 0 } as const;
 export class Loudness {
-  readonly range: Range;
+  range: Range;
   private age = 0;
   private peak = -Infinity;
   private trough = -Infinity;
   private falling = 0;
+  private silent = 0;
+  private calibratedMax: number;
   private sent = 0;
+  private pendingPeak = 0;
   private last = 0;
   private current = 0;
 
   constructor(calibration = defaults) {
     this.range = profile(calibration);
+    this.calibratedMax = this.range.max;
+  }
+
+  /** True between yells. */
+  get idle() {
+    return !this.age;
+  }
+
+  retune(calibration: Calibration) {
+    this.range = profile(calibration);
+    this.calibratedMax = this.range.max;
   }
 
   reset() {
-    this.age = this.falling = this.sent = this.last = this.current = 0;
+    this.age = this.falling = this.silent = this.sent = this.pendingPeak = this.last = this.current = 0;
     this.trough = this.peak = -Infinity;
   }
 
-  step(db: number): Measurement {
+  /** `other` is how loud something else in the room may be. It never starts a yell. */
+  step(db: number, other = -Infinity, deciding = false): Measurement {
     const range = this.range;
     if (!this.age) {
       this.trough = Math.min(this.trough, db);
-      if (db < range.start || db - this.trough < 6) return { meter: quiet };
+      if (db < Math.max(range.start, other) || db - this.trough < 6) return { meter: quiet };
+      // A single shout must not compress the rest of the player's turn.
+      range.max = this.calibratedMax;
     }
     this.age += STEP_MS;
     this.peak = Math.max(this.peak, db);
     range.max = Math.max(range.max, db);
-    this.falling = db < range.start || db <= this.peak - 12 ? this.falling + STEP_MS : 0;
-    if (this.age >= 120 && this.falling >= 80) {
+    this.silent = db < range.start ? this.silent + STEP_MS : 0;
+    // A game effect above the room floor can otherwise hold the gate open
+    // between soft calls. Still require a real drop from the player's peak.
+    const drop = db < other ? 6 : 12;
+    this.falling = db <= this.peak - drop ? this.falling + STEP_MS : 0;
+    // Keep weak consonants with their vowel. Card choices need enough time
+    // for pauses between words, even after a much louder first syllable.
+    const ended = deciding
+      ? this.silent >= 400 || this.falling >= 600
+      : this.silent >= 100 || this.falling >= 160;
+    if (this.age >= 120 && ended) {
       this.reset();
       this.trough = db;
       return { meter: quiet, change: { kind: "end" } };
@@ -78,9 +105,14 @@ export class Loudness {
         : range.hasWhisper && this.current <= 0.4 ? "whisper" : "talk",
     };
     const elapsed = this.age - this.last;
-    if (!this.sent || (elapsed >= 250 && this.sent !== this.current) || elapsed >= 500) {
-      const change: Change = { kind: this.sent ? "level" : "start", level: this.current };
-      this.sent = this.current;
+    // Keep a brief vowel peak even when it falls between two input updates.
+    if (this.current > this.sent) this.pendingPeak = Math.max(this.pendingPeak, this.current);
+    const due = this.pendingPeak ? elapsed >= 80 : elapsed >= 250 && this.sent !== this.current;
+    if (!this.sent || due || elapsed >= 500) {
+      const next = this.pendingPeak || this.current;
+      this.pendingPeak = 0;
+      const change: Change = { kind: this.sent ? "level" : "start", level: next };
+      this.sent = next;
       this.last = this.age;
       return { meter, change };
     }

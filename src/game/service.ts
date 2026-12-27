@@ -1,11 +1,13 @@
 import { slotTiers } from "../../shared/machine";
 import { samples } from "../../shared/samples";
 import { type Input, type Prize } from "../../shared/contract";
-import { evaluateLanding, replay, rollCatch } from "../../shared/sim";
+import { evaluateAttempt, evaluateLanding, replay } from "../../shared/sim";
 
 export type Turn = {
   id: string;
   seed: number;
+  /** The filling this turn is played on. */
+  pile?: number;
   restockMs: number[];
   snapshot?: {
     canes: number;
@@ -20,12 +22,15 @@ export type Turn = {
 type Catch = {
   status: "caught";
   prize: Prize;
+  /** Where the ball was. A server from before this leaves it out. */
+  slot?: number;
   offer: { min: number; max: number } | null;
 };
-export type Outcome = Catch | { status: "snatched" | "slipped" | "miss" };
+export type Outcome = Catch | { status: "snatched" | "slipped" | "miss"; slipAt?: number };
 
 export interface SoloService {
-  startTurn(): Promise<Turn>;
+  /** Plays on the machine in front of the player. A turn that is still open keeps its own. */
+  startTurn(pile?: number): Promise<Turn>;
   finishSolo(id: string, log: readonly Input[]): Promise<Outcome>;
   keep(id: string): Promise<void>;
   /** null when the two-minute decision was already kept. */
@@ -55,10 +60,11 @@ export function createSampleService(random = Math.random, now = () => performanc
   }));
 
   return {
-    async startTurn() {
+    async startTurn(pile?: number) {
       const turn = {
         id: String(turns.size + 1),
         seed: seed(),
+        pile,
         restockMs: slots.map((slot) => Math.max(0, slot.ready - now())),
       };
       turns.set(turn.id, { ...turn, generation: slots.map((s) => s.generation), upgrades: [] });
@@ -67,14 +73,15 @@ export function createSampleService(random = Math.random, now = () => performanc
     async finishSolo(id, log) {
       const turn = turns.get(id)!;
       if (turn.result) return turn.result;
-      const state = replay({ seed: turn.seed }, log);
-      const { slot: index } = evaluateLanding(state);
+      const state = replay({ seed: turn.seed, pile: turn.pile }, log);
+      const at = now();
+      const { slot: index, slipAt } = evaluateAttempt(state, slots.map((s) => s.ready <= at));
       if (index === null) return (turn.result = { status: "miss" });
       const slot = slots[index];
-      if (slot.ready > now() || slot.generation !== turn.generation[index]) {
+      if (slot.ready > at || slot.generation !== turn.generation[index]) {
         return (turn.result = { status: "snatched" });
       }
-      if (!rollCatch(state, random())) return (turn.result = { status: "slipped" });
+      if (slipAt !== null) return (turn.result = { status: "slipped", slipAt });
       const { prize, tier } = slot;
       slot.generation++;
       slot.ready = now() + 3000;
@@ -84,6 +91,7 @@ export function createSampleService(random = Math.random, now = () => performanc
       return (turn.result = {
         status: "caught",
         prize,
+        slot: index,
         offer: prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null,
       });
     },
@@ -102,8 +110,9 @@ export function createSampleService(random = Math.random, now = () => performanc
       const turn = turns.get(id)!;
       if (turn.riskSeed === undefined) throw new Error("No risk");
       if (turn.reward !== undefined) return turn.reward;
-      const state = replay({ seed: turn.riskSeed, mode: "risk" }, log);
-      return (turn.reward = rollCatch(state, random()) ? pick(turn.upgrades) : null);
+      const jackpotSlot = turn.result?.status === "caught" ? turn.result.slot : undefined;
+      const state = replay({ seed: turn.riskSeed, pile: turn.pile, mode: "risk", jackpotSlot }, log);
+      return (turn.reward = evaluateLanding(state).status === "caught" ? pick(turn.upgrades) : null);
     },
   } satisfies SoloService;
 }

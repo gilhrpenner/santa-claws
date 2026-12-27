@@ -117,18 +117,10 @@
   height: 100%;
   filter: drop-shadow(0 6px 0 #18394122);
 }
-.dimensional .playfield {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-}
-.dimensional .dock {
-  grid-row: 3;
-}
 .dock {
   width: min(530px, 96%);
   --key-size: clamp(44px, 6svh, 50px);
-  min-height: calc(3 * var(--key-size) + 100px);
+  min-height: 164px;
   display: grid;
   align-items: center;
 }
@@ -157,74 +149,15 @@
   justify-content: space-evenly;
   gap: clamp(12px, 5vw, 40px);
 }
-.dpad {
-  position: relative;
-  display: grid;
-  grid-template-areas:
-    ". forward ."
-    "left . right"
-    ". back .";
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: 58%;
-  max-width: 226px;
-  gap: 5px 4px;
-}
-.dpad::after {
-  content: "";
-  grid-area: 2 / 2;
-  place-self: center;
-  border-radius: 50%;
-  width: 18px;
-  height: 18px;
-  background: #bddad0;
-  box-shadow: inset 0 3px #9abeaf;
-}
-.dpad .forward {
-  grid-area: forward;
-}
-.dpad .back {
-  grid-area: back;
-}
-.dpad .left {
-  grid-area: left;
-}
-.dpad .right {
-  grid-area: right;
-}
-.dpad .forward svg {
-  transform: rotate(90deg);
-}
-.dpad .back svg {
-  transform: rotate(-90deg);
-}
-.dpad .right svg {
-  transform: rotate(180deg);
-}
 .meters {
   display: grid;
-  grid-template-columns: 1fr 1.2fr 1fr;
+  grid-template-columns: 1fr;
+  grid-auto-flow: column;
   gap: clamp(6px, 2vw, 16px);
 }
 .arcade .pad button {
   padding: 0;
   gap: 3px;
-}
-.pad .push svg {
-  width: min(55%, 30px);
-  height: 75%;
-}
-.pad .push {
-  height: var(--key-size);
-  border-radius: 15px;
-  background: #43c2b1;
-  box-shadow:
-    inset 0 4px #84e9d8,
-    0 5px var(--night);
-}
-.pad .push[aria-pressed="true"] {
-  transform: translateY(4px);
-  box-shadow: 0 1px var(--night);
-  background: #26a594;
 }
 .pad .grab,
 .arcade .feed {
@@ -276,24 +209,18 @@
 }
 .gauge > span {
   display: block;
-  background: #22b7a6;
   height: 100%;
   transform-origin: left;
-}
-.charge > span {
   background: #ffad21;
 }
-.charge::after {
+.gauge::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(
+  background: repeating-linear-gradient(
     to right,
-    transparent 20%,
-    var(--night) 20% 22%,
-    transparent 22% 39%,
-    var(--night) 39% 41%,
-    transparent 41%
+    transparent 0 calc(20% - 1px),
+    var(--divider, var(--night)) calc(20% - 1px) 20%
   );
 }
 .veil {
@@ -450,3 +377,14 @@
 .ticker span:first-child { flex: none; }
 .reward h2 { overflow-wrap: anywhere; max-width: 100%; }
 .reward button + button { margin-top: 1em; }
+
+.card-choice .prize-source {
+  color: inherit;
+  padding: 6px 10px;
+  text-underline-offset: 0.25em;
+  touch-action: manipulation;
+}
+.card-choice .prize-source:focus-visible {
+  outline: 2px solid currentColor;
+  border-radius: 6px;
+}

@@ -3,13 +3,14 @@ import type { Control, VoiceMeter, YellEvent } from "../../shared/contract";
 import { Controls } from "./Controls";
 import { FlatScene } from "./FlatScene";
 import { drills, scoreRows, Trial, type Drill, type Score } from "./drills";
+import { spoken } from "../voice/words";
 import { useVoice, type CreateVoice } from "./useVoice";
 import "./game.css";
 import "./drills.css";
 
 function Results({ scores, close }: { scores: Score[]; close: () => void }) {
   const [copied, setCopied] = useState("");
-  const rows = [["Measure", "Voice", "Keys", "Goal"], ...scoreRows(scores)];
+  const rows = [["Measure", "Voice"], ...scoreRows(scores).slice(0, 10).map((row) => row.slice(0, 2))];
   async function copy() {
     try {
       await navigator.clipboard.writeText(rows.map((row) => row.join("\t")).join("\n"));
@@ -44,7 +45,7 @@ function Results({ scores, close }: { scores: Score[]; close: () => void }) {
             ))}
           </tbody>
         </table>
-        <p>Keys rehearse the prompts. Voice scores need a mic. A dash means no measurement yet.</p>
+        <p>A dash means no measurement yet.</p>
         <div>
           <button autoFocus onClick={close}>
             Drills
@@ -57,19 +58,18 @@ function Results({ scores, close }: { scores: Score[]; close: () => void }) {
 }
 
 export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
-  const [preview] = useState(() => new Trial("targets", 2, "keys", 0));
+  const [preview] = useState(() => new Trial("targets", 2, "voice", 0));
   const [trial, setTrial] = useState<Trial>();
   const [scores, setScores] = useState<Score[]>([]);
   const [results, setResults] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [source, setSource] = useState<Control>("keys");
   const countdown = useRef<HTMLSpanElement>(null);
   const reaction = useRef<HTMLSpanElement>(null);
   function input(event: YellEvent, control: Control) {
-    if (trial?.control !== control || trial.score) return;
+    if (!trial || (control === "keys" && !trial.aiming) || trial.score) return;
     trial.input(event, performance.now());
     if (reaction.current && event.kind !== "end") {
-      reaction.current.textContent = event.kind === "word" ? event.word : "Charging";
+      reaction.current.textContent = event.kind === "word" ? spoken[event.word] : "Charging";
     }
   }
   function meter(m: VoiceMeter) {
@@ -82,9 +82,10 @@ export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
     trial?.control === "voice" ? "trial-" + trial.started : undefined,
     { onEvent: (e) => input(e, "voice"), onMeter: meter },
   );
-  const usingVoice = source === "voice" && voice.status === "ready";
+  const usingVoice = voice.ready;
   function begin(drill: Drill) {
-    const control = usingVoice ? "voice" : "keys";
+    if (!usingVoice) return;
+    const control = "voice";
     setScores((history) => history.filter((s) => s.drill !== drill || s.control !== control));
     setFeedback("");
     setTrial(new Trial(drill, 0, control, performance.now()));
@@ -95,7 +96,6 @@ export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
     const current = trial;
     if (trial.control === "voice" && voice.failed) {
       setTrial(undefined);
-      setSource("keys");
       return;
     }
     let frame: number;
@@ -165,7 +165,7 @@ export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
               input={input}
               hint={
                 <>
-                  <span ref={reaction}>{trial.control === "voice" ? "Listening" : "Keys"}</span>
+                  <span ref={reaction}>{"Listening"}</span>
                   {trial.drill === "sweep" ? " · Louder swings Santa" : " · Hold, release, grab"}
                 </>
               }
@@ -174,31 +174,18 @@ export function YellDemo({ createVoice }: { createVoice?: CreateVoice }) {
         ) : (
           <section className="controls">
             <div className="sources">
-              {createVoice ? (
-                <>
-                  <button aria-pressed={!usingVoice} onClick={() => { voice.stop(); setSource("keys"); }}>
-                    Keys
-                  </button>
-                  <button
-                    aria-pressed={usingVoice}
-                    disabled={voice.sampling}
-                    onClick={() => {
-                      setSource("voice");
-                      voice.start();
-                    }}
-                  >
-                    {voice.label}
-                  </button>
-                </>
-              ) : (
-                "Keyboard rehearsal · 5s per go"
-              )}
+              <button
+                disabled={!createVoice || voice.pending}
+                onClick={() => (usingVoice ? voice.stop() : voice.start(false))}
+              >
+                {usingVoice ? "Stop mic" : voice.label}
+              </button>
             </div>
             <div className="drill-picker">
               {(Object.keys(drills) as Drill[]).map((drill) => (
                 <button
                   key={drill}
-                  disabled={drill === "levels" && !usingVoice}
+                  disabled={!usingVoice}
                   onClick={() => begin(drill)}
                 >
                   {drills[drill].name}

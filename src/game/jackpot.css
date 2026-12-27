@@ -1,0 +1,226 @@
+/* The global jackpot: a sign over the machine, a button on the start screen and its dialog. */
+.pot-sign {
+  /* Placed by the grid area but out of the flow, so the machine keeps its room. */
+  position: absolute;
+  grid-area: 2 / 1;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  translate: -50%;
+  pointer-events: none;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 3px 12px;
+  white-space: nowrap;
+  color: #fff8e6;
+  background: #0c1536e6;
+  border: 1px solid #ffcf4b;
+  border-radius: 20px;
+  font: 900 12px/1.3 Nunito, sans-serif;
+  & small { font-size: inherit; }
+  & b {
+    color: #ffcf4b;
+    font: 17px/1.1 "Lilita One", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 540px) {
+  .arcade:not(.dimensional) .pot-sign { grid-area: 1 / 1 / 3 / 2; }
+}
+/* Under the live feed, where wide windows keep their panels. */
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.arcade .pot-sign {
+    top: calc(var(--top) + var(--row) + 74px);
+    left: var(--left);
+    translate: none;
+    display: grid;
+    gap: 1px;
+    border-radius: 14px;
+  }
+}
+@media (min-aspect-ratio: 11/10) and (max-height: 500px) {
+  main.dimensional.arcade .pot-sign {
+    top: calc(var(--top) + var(--row) + 62px);
+    padding: 2px 9px;
+    font-size: 11px;
+    & b { font-size: 15px; }
+  }
+}
+/* A line of its own under the card, so the bonus never reads as part of its price. */
+.pot-won {
+  display: block;
+  margin: 6px -4px 1px;
+  padding: 5px 10px;
+  font-size: 0.8em;
+  color: #ffcf4b;
+  background: #0c1536;
+  border-radius: 14px;
+}
+
+main.front .machine .choices .jackpot-open {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  color: #fff6de;
+  text-shadow: none;
+  background: #0c1934d9;
+  border: 1px solid #ffcf4b8c;
+  box-shadow: 0 8px 20px #03091b70;
+  & span {
+    display: grid;
+    gap: 2px;
+    text-align: left;
+  }
+  & span + span { text-align: right; }
+  & b {
+    color: #ffcf4b;
+    font: clamp(19px, 2.7svh, 25px)/1.1 "Lilita One", sans-serif;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.jackpot-dialog {
+  box-sizing: border-box;
+  width: min(92vw, 25rem);
+  max-height: 88dvh;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #fff8e6;
+  background: #0c1536;
+  border: 2px solid #ffcf4b;
+  border-radius: 24px;
+  font: 750 15px/1.4 Nunito, sans-serif;
+
+  &::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: #050b20b8;
+  }
+  & .jackpot-page {
+    padding: 20px 20px 16px;
+    text-align: center;
+  }
+  & .jackpot-page :is(h1, h2) {
+    margin: 0;
+    color: inherit;
+    font: 25px/1.1 "Lilita One", sans-serif;
+    letter-spacing: 0;
+    -webkit-text-stroke: 0;
+    transform: none;
+    filter: none;
+  }
+  & .jackpot-page h2 {
+    margin-top: 20px;
+    font-size: 20px;
+  }
+  & .jackpot-page > strong {
+    display: block;
+    margin-top: 4px;
+    color: #ffcf4b;
+    font: 48px/1.1 "Lilita One", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  & p {
+    margin: 8px 0 0;
+    color: #b9d0ff;
+    text-wrap: balance;
+  }
+  & .bonus {
+    padding: 7px;
+    color: #fff8e6;
+    border: 1px solid #ffcf4b8c;
+    border-radius: 14px;
+    & b { color: #ffcf4b; }
+  }
+  & .close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 44px;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    color: #fff8e6;
+    background: #ffffff1f;
+    border: 1px solid #a9c3ff59;
+    border-radius: 50%;
+    box-shadow: none;
+    font: 700 26px/1 Nunito, sans-serif;
+  }
+  & .close:hover { background: #ffffff3d; }
+  & .close:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+  & :is(ul, ol) {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+  & li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 5px 12px;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+  }
+  & li + li { border-top: 1px solid #a9c3ff2e; }
+  & li b {
+    color: #ffcf4b;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  & li small {
+    display: block;
+    color: #b9d0ff;
+    font-size: 13px;
+  }
+  & [data-done] b { color: #8ff0b9; }
+  & progress {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 7px;
+    appearance: none;
+    border: 0 solid;
+    border-radius: 8px;
+    overflow: clip;
+    background: #ffffff2e;
+  }
+  & progress::-webkit-progress-bar { background: transparent; }
+  & progress::-webkit-progress-value { background: #ffcf4b; }
+  & progress::-moz-progress-bar { background: #ffcf4b; }
+  & [data-done] progress::-webkit-progress-value { background: #8ff0b9; }
+  & [data-done] progress::-moz-progress-bar { background: #8ff0b9; }
+  & footer {
+    position: static;
+    margin-top: 18px;
+    color: #b9d0ff;
+    font-size: 12.5px;
+  }
+}
+/* The flat start screen has no machine beside it, so a short window needs the room. */
+@media (max-height: 550px) and (min-aspect-ratio: 11/10) {
+  main.front:not(.dimensional) .machine:has(.jackpot-open) {
+    &::before { width: 22svh; }
+    & .choices { grid-template-columns: 1fr 1fr; }
+    & .scream-start { flex-direction: column; gap: 2px; }
+  }
+  main.front:not(.dimensional):has(.jackpot-open) .wordmark { margin-bottom: 8px; }
+}
+/* Two lines of notice still leave the card's own price in view on a short screen. */
+@media (min-aspect-ratio: 11/10) and (max-height: 500px) {
+  main.dimensional.arcade .notice:has(.pot-won) {
+    bottom: var(--bottom);
+    padding-block: 5px;
+    font-size: 16px;
+    & .pot-won { margin-top: 3px; padding-block: 3px; }
+  }
+}

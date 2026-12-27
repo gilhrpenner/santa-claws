@@ -1,6 +1,6 @@
 // Synthesize each small mono sample once. Playback, pitch bends, envelopes and
 // mixing run on the audio clock, even if a WebGL frame takes a long time.
-const rate = 24000;
+const rate = 32000;
 const tau = 2 * Math.PI;
 export const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
@@ -36,6 +36,39 @@ export class Sample {
       step *= bend;
       return volume * Math.sin(phase) * Math.min(1, t / attack) * (1 - u) ** 3;
     });
+  }
+
+  /** Something hard is hit: each partial of `[hertz, volume, seconds]` rings and dies on its own. */
+  strike(at: number, volume: number, partials: readonly (readonly [number, number, number])[], pitch = 1) {
+    for (const [f, loud, fade] of partials)
+      this.add(
+        at,
+        fade * 6,
+        (t, u) =>
+          volume * loud * Math.sin(tau * f * pitch * t) * Math.exp(-t / fade) * Math.min(1, t / 0.0005) *
+          Math.min(1, (1 - u) * 6),
+      );
+  }
+
+  /** Rushing air that loops without a seam: many quiet tones with whole cycles. */
+  air(low: number, high: number, volume: number) {
+    let seed = 40503;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    const seconds = this.data.length / rate;
+    const count = 80;
+    for (let i = 0; i < count; i++) {
+      const f = Math.round((low + (high - low) * random() ** 1.6) * seconds) / seconds;
+      const start = random() * tau;
+      const step = (tau * f) / rate;
+      // Each sample follows from the two before it, far cheaper than a sine each.
+      const turn = 2 * Math.cos(step);
+      let last = (volume / Math.sqrt(count)) * Math.sin(start - step);
+      let next = (volume / Math.sqrt(count)) * Math.sin(start);
+      for (let n = 0; n < this.data.length; n++) {
+        this.data[n] += next;
+        [last, next] = [next, turn * next - last];
+      }
+    }
   }
 
   // Celesta tine, a slightly sharp second partial and a short metallic strike.

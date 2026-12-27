@@ -31,8 +31,9 @@ export function pick<T>(options: T[]) {
   return options[Math.floor(Math.random() * options.length)];
 }
 
-export function unwrap({ name, cents, shape, color }: Prize) {
-  return { name, cents, shape, color };
+export function unwrap({ name, cents, shape, color, status, sourceUrl }: Doc<"prizes">): Prize {
+  const linked = status === "approved" && sourceUrl?.startsWith("https://");
+  return { name, cents, shape, color, ...(linked && { listingUrl: sourceUrl! }) };
 }
 
 export async function stock(ctx: MutationCtx, machine: string, sample: boolean) {
@@ -52,6 +53,23 @@ export async function stock(ctx: MutationCtx, machine: string, sample: boolean) 
     };
     if (old) await ctx.db.replace("slots", old._id, slot);
     else await ctx.db.insert("slots", slot);
+  }
+}
+
+/**
+ * Deals fresh presents from the cached stock when a game starts. Nobody can see
+ * inside a capsule, and the tier, stand and generation stay put, so anyone already
+ * aiming at one still has a fair claim to it. Stands being refilled are left alone.
+ */
+export async function redraw(ctx: MutationCtx, machine: string) {
+  const slots = await pile(ctx, machine);
+  if (!slots.length) return;
+  const { sample } = slots[0];
+  const pools = await Promise.all(([1, 2, 3] as const).map((tier) => pool(ctx, sample, tier)));
+  for (const slot of slots) {
+    const next = pick(pools[slot.tier - 1]);
+    if (next && slot.restockAt === null && next._id !== slot.prizeId)
+      await ctx.db.patch("slots", slot._id, { prizeId: next._id });
   }
 }
 
@@ -83,7 +101,14 @@ export const seedSamples = internalMutation({
 export const publish = internalMutation({
   args: {},
   returns: v.null(),
-  handler: async (ctx) => stock(ctx, "public", false),
+  handler: async (ctx) => {
+    const slots = await pile(ctx, "public");
+    // Once real products are out, publishing again must not snatch anyone's present.
+    const out =
+      slots.length === slotTiers.length &&
+      slots.every((s) => !s.sample && s.tier === slotTiers[s.index]);
+    await (out ? redraw(ctx, "public") : stock(ctx, "public", false));
+  },
 });
 
 export async function take(ctx: MutationCtx, slot: Doc<"slots">) {

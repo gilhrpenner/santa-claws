@@ -60,7 +60,7 @@ test("waits for the echoed mode and model before sending PCM and endpoint reques
   expect(socket.url.origin + socket.url.pathname).toBe("wss://streaming.assemblyai.com/v3/ws");
   expect(Object.fromEntries(socket.url.searchParams)).toEqual({
     speech_model: model, mode: "manual", sample_rate: "44100", token: "fixture", encoding: "pcm_s16le",
-    inactivity_timeout: "30", previous_context_n_turns: "0", keyterms_prompt: '["left","right","forward","back","grab"]',
+    inactivity_timeout: "30", previous_context_n_turns: "0", keyterms_prompt: '["left","right","front","back","grab"]',
   });
   session.send(new Int16Array(2205));
   expect(socket.frames).toBe(0);

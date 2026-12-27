@@ -1,34 +1,34 @@
-import { ErrorBoundary } from "@sentry/react";
-import { Suspense, type ComponentType } from "react";
+import type { ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
+import { Loading, sceneQuality, useClearArea, useSceneStatus, useShow } from "./Backdrop";
 import { FlatScene } from "./FlatScene";
+import type { HeardFeed } from "./heard";
+import { HeardWords } from "./HeardWords";
+import { useFramePace } from "./monitoring";
 
+/** The window onto the machine: the shared 3D view shows through it, or the flat one fills it. */
 export function Playfield({
   Scene,
   getState,
-  failed,
+  standIn,
+  heard,
 }: {
   Scene?: ComponentType<GameSceneProps>;
   getState: GameSceneProps["getState"];
-  failed: () => void;
+  /** Play on the flat machine while the 3D one is being built, when the game cannot wait. */
+  standIn?: boolean;
+  heard: HeardFeed;
 }) {
-  const flat = <FlatScene getState={getState} />;
+  const area = useClearArea();
+  const { ready } = useSceneStatus();
+  useShow(Scene && getState);
+  // Frames drawn while the 3D machine is still being built say nothing about either view.
+  useFramePace(standIn ? "room" : "solo", !Scene ? "flat" : ready ? sceneQuality() : undefined);
   return (
-    <div className="playfield">
-      {Scene ? (
-        <ErrorBoundary fallback={flat} onError={failed}>
-          <Suspense fallback={flat}>
-            <Scene
-              getState={getState}
-              quality={
-                window.matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high"
-              }
-            />
-          </Suspense>
-        </ErrorBoundary>
-      ) : (
-        flat
-      )}
+    <div className="playfield" ref={area}>
+      {(!Scene || (standIn && !ready)) && <FlatScene getState={getState} />}
+      {Scene && !standIn && <Loading />}
+      <HeardWords feed={heard} />
     </div>
   );
 }

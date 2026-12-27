@@ -1,0 +1,1007 @@
+/*
+ * The snowy night arcade: everything that sits over the 3D machine. Panels keep to the edges and
+ * the element with the clear area tells the camera which part of the window is left.
+ */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    url("../snow.svg") center,
+    radial-gradient(circle at 60% 40%, #27418c, transparent 60%),
+    linear-gradient(#0a1533, #1a2c66 75%, #3a5296);
+}
+body:has(.dimensional) {
+  background: #0a1533;
+}
+
+main.dimensional :is(.clear-area, .playfield) {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  &:active { cursor: grabbing; }
+}
+
+main.dimensional {
+  --night: #0c1536;
+  --glass: #0c1536e6;
+  --line: #a9c3ff59;
+  --gold: #ffcf4b;
+  --cream: #fff8e6;
+  --cherry: #d3202f;
+  --ice: #b9d0ff;
+  --edge: 10px;
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  --top: max(var(--edge), env(safe-area-inset-top));
+  --bottom: max(var(--edge), env(safe-area-inset-bottom));
+  height: 100dvh;
+  min-height: 0;
+  background: none;
+  color: var(--cream);
+
+  &::before {
+    content: none;
+  }
+
+  & :is(button, a):focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 3px;
+  }
+  & button {
+    color: #2b1503;
+    border: 2px solid #fff3cf;
+    background: linear-gradient(#ffdf7d, #f7b52c);
+    box-shadow:
+      inset 0 -3px #c97a0c80,
+      0 4px #6b3a06,
+      0 10px 18px #02061a66;
+    transition:
+      transform 0.08s,
+      box-shadow 0.08s;
+  }
+  & button:hover {
+    background: linear-gradient(#ffe89d, #ffc447);
+  }
+  & button:active,
+  & button[aria-pressed="true"] {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 3px #b5680a80,
+      0 1px #6b3a06;
+  }
+  & :is(.scream-start, .grab, .feed, .ribbon-button) {
+    color: #fff;
+    text-shadow: 0 2px #7a0d1a;
+    border-color: #ffd9c9;
+    background: linear-gradient(#f0424f, #c01a2b);
+    box-shadow:
+      inset 0 -3px #7a0d1a99,
+      0 4px #5c0713,
+      0 10px 18px #02061a66;
+  }
+  & :is(.scream-start, .grab, .feed, .ribbon-button):hover {
+    background: linear-gradient(#ff5661, #cf2133);
+  }
+  & :is(.link, .plain) {
+    border: 0;
+    color: inherit;
+    background: none;
+    box-shadow: none;
+    text-shadow: 0 1px 3px #02061a;
+  }
+
+  & h1 {
+    color: #fff;
+    -webkit-text-stroke: 0.12em var(--cherry);
+    filter: drop-shadow(0 0.05em 0 #6d0713) drop-shadow(0 0.08em 0.12em #02061acc);
+  }
+
+  & .kicker,
+  & .score small {
+    color: var(--ice);
+  }
+}
+
+/* Loading ---------------------------------------------------------------------------------- */
+.loading {
+  place-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px 20px 10px;
+  color: var(--cream);
+  font:
+    clamp(17px, 2.6svh, 22px)/1.1 "Lilita One",
+    sans-serif;
+  background: var(--glass);
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  animation: arrive 0.4s 0.25s backwards;
+}
+.loading-cane {
+  width: min(52vw, 200px);
+  height: 14px;
+  overflow: hidden;
+  border-radius: 9px;
+  border: 2px solid #fff;
+  background: #ffffff26;
+}
+.loading-cane i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.3s;
+  background: repeating-linear-gradient(115deg, #fff 0 9px, #e2303f 9px 18px);
+}
+@keyframes loading-sweep {
+  from { transform: translateX(-36%) scaleX(0.36); }
+  to { transform: translateX(100%) scaleX(0.36); }
+}
+.loading-cane i:not([style]) { animation: loading-sweep 1.15s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .loading-cane i:not([style]) { animation: none; transform: scaleX(0.15); }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Playing ---------------------------------------------------------------------------------- */
+main.dimensional.arcade {
+  --key: 42px;
+  --grab: 88px;
+  --row: 46px;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 6px;
+
+  & .playfield {
+    grid-area: 2 / 1;
+    width: 100%;
+  }
+  & .dock {
+    grid-area: 3 / 1;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 160px;
+    align-content: end;
+    gap: 6px;
+  }
+
+  & .scoreboard,
+  & .controls,
+  & .reward,
+  & .player-tag {
+    color: var(--cream);
+    background: var(--glass);
+    border: 2px solid var(--line);
+    box-shadow: 0 6px 18px #02061a80;
+  }
+  & .scoreboard {
+    width: min(100%, 540px);
+    padding: 3px 5px;
+    font-size: 24px;
+    border-radius: 30px;
+  }
+  & .score {
+    gap: 0;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  & .score small {
+    font-size: 11px;
+  }
+  & .scoreboard .back {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font:
+      700 34px/1 system-ui,
+      sans-serif;
+    color: #fff;
+    background: #ffffff1f;
+    border: 2px solid var(--line);
+    box-shadow: none;
+  }
+  & .scoreboard .back:hover {
+    background: #ffffff3d;
+  }
+  & .time {
+    min-width: 2.9em;
+    padding: 0.2em 0;
+    color: #2b1503;
+    border: 2px solid #fff3cf;
+    border-radius: 14px;
+    background: linear-gradient(#ffdf7d, #f7b52c);
+    font-variant-numeric: tabular-nums;
+  }
+  & .time.hurry {
+    color: #fff;
+    border-color: #ffd9c9;
+    background: linear-gradient(#f0424f, #c01a2b);
+  }
+
+  & .ticker {
+    justify-self: center;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 4px 12px;
+    font-size: 13px;
+    text-shadow: none;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+  }
+  & .ticker span + span {
+    color: var(--gold);
+  }
+
+  & .notice:not(:empty) {
+    color: #2b1503;
+    background: linear-gradient(#ffdf7d, #f7b52c);
+    border: 3px solid #fff3cf;
+    box-shadow: 0 8px 22px #02061a99;
+    animation: payoff 0.38s cubic-bezier(0.18, 0.88, 0.19, 1.35);
+  }
+
+  & .controls {
+    justify-self: center;
+    box-sizing: border-box;
+    width: min(100%, 460px);
+    padding: 8px 12px;
+    border-radius: 22px;
+  }
+  & .meters {
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  & .meters b {
+    font-size: 18px;
+    color: var(--gold);
+  }
+  & .gauge {
+    --divider: #ffffffb3;
+    height: 9px;
+    border: 0;
+    background: #ffffff2e;
+  }
+  & .gauge > span {
+    background: linear-gradient(90deg, #ffcf4b, #ff5a4f);
+    border-radius: 8px;
+  }
+  & .pad { justify-content: center; }
+  & .pad .grab {
+    width: 100%;
+    aspect-ratio: auto;
+    height: 48px;
+    flex-direction: row;
+    gap: 12px;
+    font: 950 20px/1 Nunito, sans-serif;
+    border-radius: 13px;
+    border: 1px solid #ffc592;
+    text-transform: none;
+  }
+  & .pad kbd {
+    padding: 5px 7px;
+    border: 1px solid #ffffff69;
+    border-radius: 5px;
+    font-size: 10px;
+    letter-spacing: 0.09em;
+  }
+  & .pad-hint {
+    margin-top: 7px;
+    font-size: 12.5px;
+    color: var(--ice);
+  }
+  /* The prize, beside the toy instead of on top of it. */
+  &:has(.reward) .dock {
+    visibility: hidden;
+  }
+  & .veil {
+    position: static;
+    grid-area: 3 / 1;
+    z-index: 2;
+    width: 100%;
+    place-items: end center;
+    background: none;
+  }
+  & .reward {
+    box-sizing: border-box;
+    width: min(100%, 440px);
+    padding: 12px 14px 14px;
+    border-color: var(--gold);
+    animation: arrive 0.3s;
+  }
+  & .reward h2 {
+    margin: 3px 0;
+    font-size: clamp(23px, 3.7svh, 34px);
+    text-wrap: balance;
+  }
+  & .reward strong {
+    margin-bottom: 10px;
+    font-size: clamp(32px, 5.4svh, 50px);
+    color: var(--gold);
+  }
+  & .reward button {
+    width: 100%;
+    margin: 0;
+    font-size: clamp(20px, 3.1svh, 26px);
+  }
+  & .reward p {
+    margin: 9px 0 0;
+    font-size: 14px;
+    line-height: 1.3;
+    color: var(--ice);
+  }
+  & .reward p + button {
+    margin-top: 14px;
+  }
+  & .reward .or {
+    display: none;
+  }
+  /* The card shows the prize. Retain its name and price for assistive technology. */
+  & .card-choice :is(h2, strong) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  & .card-choice .kicker {
+    margin-bottom: 12px;
+  }
+  & .reward:has(.feed) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    justify-items: center;
+    column-gap: 10px;
+  }
+  & .reward:has(.feed) > :not(button) {
+    grid-column: 1 / -1;
+  }
+  & .reward:has(.feed) button {
+    padding-inline: 0.2em;
+  }
+}
+
+/* Claw Rush ---------------------------------------------------------------------------------- */
+main.dimensional.arcade {
+  & .room-hud {
+    grid-area: 1 / 1;
+    width: 100%;
+    justify-items: center;
+    gap: 5px;
+  }
+  & .lineup {
+    width: min(100%, 540px);
+  }
+  & .player-tag {
+    padding: 2px 6px 4px;
+    font-size: 13px;
+    border: 2px solid var(--team);
+    border-radius: 12px;
+    box-shadow:
+      inset 0 0 0 1px #ffffff40,
+      0 4px 12px #02061a80;
+  }
+  & .room-splash {
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 1;
+    place-self: center;
+    translate: none;
+    transform: rotate(-3deg);
+    max-width: 92%;
+    color: #2b1503;
+    background: linear-gradient(#ffdf7d, #f7b52c);
+    border: 3px solid #fff3cf;
+    box-shadow: 0 10px 26px #02061aa6;
+  }
+  & .room-splash strong {
+    color: #b3172a;
+  }
+}
+
+/* Thumbs need big targets; a mouse and a keyboard do not. */
+@media (pointer: coarse), (max-width: 600px) {
+  main.dimensional.arcade {
+    --key: clamp(46px, 7.4svh, 62px);
+    --grab: clamp(88px, 13.5svh, 118px);
+  }
+  main.dimensional.arcade .pad kbd {
+    display: none;
+  }
+}
+@media (max-height: 700px) and (max-aspect-ratio: 11/10) {
+  main.dimensional.arcade {
+    --edge: 6px;
+    gap: 4px;
+
+    & .dock {
+      min-height: 132px;
+    }
+    & .controls {
+      padding-block: 5px 8px;
+    }
+    & .meters {
+      margin-bottom: 4px;
+    }
+    & .pad-hint {
+      display: none;
+    }
+    & .reward {
+      padding-block: 7px 10px;
+    }
+    & .reward strong {
+      margin-bottom: 6px;
+    }
+    & .reward p {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+  }
+}
+
+/* Wide windows: the machine takes the full height and the panels hug the corners. */
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.arcade {
+    --edge: clamp(8px, 1.6vw, 22px);
+    --side: clamp(166px, 23vw, 330px);
+    --panel: calc(var(--side) - var(--left));
+    --card: clamp(226px, 27vw, 350px);
+    display: block;
+    padding: 0;
+
+    & .playfield {
+      position: absolute;
+      inset: 6px var(--side);
+      width: auto;
+      height: auto;
+    }
+    &:has(.reward) .playfield {
+      right: calc(var(--card) + 2 * var(--right));
+    }
+    & :is(.scoreboard, .dock) {
+      display: contents;
+    }
+    & .scoreboard > * {
+      position: absolute;
+      z-index: 1;
+      top: var(--top);
+      box-sizing: border-box;
+      height: calc(var(--row) + 4px);
+    }
+    & .scoreboard .back {
+      left: var(--left);
+      width: calc(var(--row) + 4px);
+      height: calc(var(--row) + 4px);
+      background: var(--glass);
+    }
+    & .score {
+      place-content: center;
+      padding: 0 14px;
+      font: clamp(19px, 3svh, 25px)/1.05 var(--arcade-font);
+      background: var(--glass);
+      border: 2px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 6px 18px #02061a80;
+    }
+    & .back + .score {
+      left: calc(var(--left) + var(--row) + 12px);
+    }
+    & .scoreboard .sound-toggle {
+      position: absolute;
+      top: var(--top);
+      right: var(--right);
+      width: calc(var(--row) + 4px);
+      height: calc(var(--row) + 4px);
+      background: var(--glass);
+      color: var(--cream);
+      border: 2px solid var(--line);
+      box-shadow: none;
+    }
+    & .time {
+      right: calc(var(--right) + var(--row) + 12px);
+      width: 72px;
+      min-width: 0;
+      padding: 0;
+      font: clamp(24px, 3.6svh, 30px)/calc(var(--row)) var(--arcade-font);
+      box-shadow: 0 6px 18px #02061a80;
+    }
+    & .time + .score {
+      right: calc(var(--right) + var(--row) + 92px);
+    }
+
+    & .ticker {
+      position: absolute;
+      z-index: 1;
+      top: calc(var(--top) + var(--row) + 14px);
+      left: var(--left);
+      max-width: var(--panel);
+      display: grid;
+      gap: 0;
+      justify-content: start;
+      padding: 6px 13px;
+      border-radius: 14px;
+    }
+    & .notice:not(:empty) {
+      position: absolute;
+      z-index: 2;
+      bottom: calc(var(--bottom) + 3svh);
+      left: 50%;
+      translate: -50%;
+      width: max-content;
+    }
+    & .controls {
+      position: absolute;
+      z-index: 1;
+      right: var(--right);
+      bottom: var(--bottom);
+      width: min(var(--side) - var(--right), 268px);
+    }
+    & .veil {
+      position: absolute;
+      z-index: 2;
+      inset: calc(var(--top) + var(--row) + 12px) var(--right) var(--bottom) auto;
+      width: var(--card);
+      place-items: center;
+    }
+    & .reward {
+      width: 100%;
+      max-height: 100%;
+      padding: clamp(10px, 3svh, 26px) clamp(12px, 1.6vw, 22px);
+    }
+    & .reward:has(.feed) {
+      display: flex;
+    }
+    & .reward button + button,
+    & .reward button ~ button {
+      margin-top: 12px;
+    }
+  }
+}
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.arcade {
+    & .room-hud {
+      display: contents;
+    }
+    & .lineup {
+      position: absolute;
+      z-index: 1;
+      top: calc(var(--top) + var(--row) + 14px);
+      left: var(--left);
+      width: min(var(--panel), 210px);
+      flex-direction: column;
+      gap: 7px;
+    }
+    & .player-tag {
+      flex: none;
+      text-align: left;
+      padding: 4px 10px 6px;
+      font-size: clamp(13px, 2svh, 16px);
+    }
+    & .room-splash {
+      position: absolute;
+      inset: 44% auto auto 50%;
+      transform: translate(-50%, -50%) rotate(-3deg);
+      max-width: calc(100% - 2 * var(--side));
+    }
+  }
+}
+@media (min-aspect-ratio: 11/10) and (max-height: 500px) {
+  main.dimensional.arcade {
+    --row: 36px;
+
+    & .lineup {
+      width: var(--panel);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+    & .player-tag {
+      padding: 1px 6px 3px;
+      font-size: 11.5px;
+      border-radius: 9px;
+    }
+    &.scream .pad-hint {
+      display: none;
+    }
+    & .score {
+      padding-inline: 9px;
+    }
+    & .score small {
+      font-size: 9.5px;
+    }
+    & .time {
+      width: 58px;
+    }
+    & .time + .score {
+      right: calc(var(--right) + var(--row) + 76px);
+    }
+    & .scoreboard .back {
+      height: calc(var(--row) + 4px);
+      font-size: 28px;
+    }
+    & .ticker {
+      font-size: 12px;
+      padding: 4px 10px;
+    }
+    & .reward h2 {
+      font-size: 22px;
+    }
+    & .reward strong {
+      font-size: 31px;
+      margin-bottom: 6px;
+    }
+    & .reward button {
+      padding: 0.3em;
+    }
+    & .reward p {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+  }
+}
+
+/* The start screen ------------------------------------------------------------------------- */
+@font-face {
+  font-family: Fraunces;
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/fraunces/files/fraunces-latin-full-italic.woff2") format("woff2");
+}
+main.front {
+  --ice: #d3dfef;
+  --cream: #fff6de;
+  --gold: #ffd681;
+  --panel: clamp(310px, 34vw, 480px);
+  color: var(--cream);
+  background: radial-gradient(ellipse at 50% 12%, #254477, #080f23 80%);
+  padding: 16px;
+}
+main.dimensional.front {
+  background: none;
+  padding: max(14px, var(--top)) max(16px, var(--right)) var(--bottom);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  justify-items: center;
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(to top, #050e21 0%, #08152cea 16%, transparent 37%);
+    pointer-events: none;
+  }
+  & .clear-area {
+    grid-area: 2 / 1;
+    width: 100%;
+    height: 100%;
+    display: grid;
+  }
+  & .machine { display: contents; }
+}
+main.front .wordmark {
+  display: block;
+  margin: 0;
+  color: var(--cream);
+  font: italic 720 clamp(34px, min(12vw, 8svh), 84px)/1 Fraunces, Georgia, serif;
+  letter-spacing: -0.058em;
+  font-variation-settings: "opsz" 96, "SOFT" 45;
+  transform: none;
+  -webkit-text-stroke: 0;
+  filter: drop-shadow(0 4px 14px #050915b0);
+  & svg { display: none; }
+}
+main.front .machine {
+  & .choices {
+    width: min(100%, 430px);
+    gap: 12px;
+    align-items: stretch;
+  }
+  & :is(.choices button, .ribbon-button) {
+    box-sizing: border-box;
+    width: 100%;
+    border-radius: 16px;
+    border: 1px solid #ffda84;
+    color: #361b05;
+    background: linear-gradient(175deg, #ffe7aa, #f2bb59);
+    box-shadow: inset 0 1px #fff5d1, 0 3px #986329, 0 8px 24px #03091b8c;
+    font: 950 clamp(18px, 2.5svh, 24px)/1.14 Nunito, sans-serif;
+    letter-spacing: -0.035em;
+    min-width: 0;
+    padding: 12px;
+    text-shadow: none;
+  }
+  & .choices .scream-start {
+    flex-direction: column;
+    gap: 3px;
+    color: #fff7e7;
+    background: linear-gradient(165deg, #22385b, #111f39);
+    border: 1px solid #aebfde91;
+    box-shadow: inset 0 1px #ffffff1a, 0 3px #060d20, 0 8px 20px #03091b70;
+  }
+  & .choices small { font: 750 12px/1.1 Nunito, sans-serif; color: var(--ice); }
+  & button:hover { filter: brightness(1.1); }
+  & button:active { transform: translateY(2px); }
+  & button:focus-visible { outline: 3px solid var(--cream); outline-offset: 5px; }
+  & .mic-note {
+    font: 650 clamp(12px, 1.55svh, 14px)/1.45 Nunito, sans-serif;
+    max-width: min(95%, 380px);
+    margin: 17px 0 0;
+    text-align: center;
+    color: var(--ice);
+  }
+  & nav { min-height: 42px; }
+  & nav .link {
+    background: none;
+    border: 0;
+    color: #ffde99;
+    text-decoration: none;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-shadow: 0 1px 5px #0006;
+  }
+  & nav .link:hover { text-decoration: underline; }
+}
+main.front button.sound-toggle {
+  background: #0c1934b8;
+  color: var(--cream);
+  box-shadow: 0 4px 12px #00102e50;
+  border: 1px solid #e2eaff54;
+}
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.front {
+    grid-template: minmax(0, 1fr) / var(--panel) minmax(0, 1fr);
+    padding: var(--top) 0 var(--bottom) max(var(--left), 7vw);
+    &::after {
+      background: linear-gradient(90deg, #071126fa 0%, #08152cde 25%, transparent 59%);
+    }
+    & .clear-area { grid-area: 1 / 2; }
+    & .machine {
+      display: flex;
+      grid-area: 1 / 1;
+      align-self: center;
+      width: 100%;
+    }
+  }
+  main.front .wordmark {
+    font-size: min(13vw, 18.6svh, 184px);
+    line-height: 0.82;
+    padding: 0 0.08em;
+    & span { display: block; }
+    & svg {
+      display: block;
+      width: 84%;
+      height: 0.25em;
+      fill: var(--gold);
+      margin: 0.18em auto;
+    }
+  }
+  main.front .machine .choices {
+    width: 90%;
+    max-width: 375px;
+    grid-template-columns: 1fr;
+    gap: 15px;
+    & button { padding: 0.78em; }
+    & .scream-start { flex-direction: row; gap: 14px; }
+    & small { font-size: 14px; }
+  }
+  main.front .machine .mic-note { margin-top: 22px; max-width: 88%; }
+}
+@media (max-height: 550px) and (min-aspect-ratio: 11/10) {
+  main.front { --panel: min(43vw, 375px); }
+  main.front .wordmark {
+    font-size: min(8vw, 14svh);
+    margin: 0 0 18px;
+    & span { display: inline; }
+    & svg { display: none; }
+  }
+  main.front .machine .choices { gap: 10px; }
+  main.front .machine .choices button { padding: 0.54em 0.2em; }
+  main.front .machine .mic-note { margin-top: 13px; }
+}
+@media (max-width: 460px) {
+  main.front .wordmark { font-size: min(11.3vw, 7svh); }
+  main.front button.sound-toggle { width: 36px; height: 36px; right: 9px; }
+}
+
+/* The lobby and the winners ------------------------------------------------------------------ */
+main.dimensional.snow-party {
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 8px;
+
+  & .clear-area {
+    display: grid;
+    width: 100%;
+    height: 100%;
+  }
+  & .party-card {
+    max-height: calc(100dvh - var(--top) - var(--bottom));
+    overflow: auto;
+    scrollbar-width: none;
+    gap: clamp(6px, 1.3svh, 13px);
+    padding: clamp(10px, 2.2svh, 26px) clamp(14px, 4vw, 28px) 8px;
+    color: var(--cream);
+    background: var(--glass);
+    border: 2px solid var(--gold);
+    border-radius: 26px;
+    box-shadow: 0 14px 40px #02061ab3;
+  }
+  & .party-card h1 {
+    margin: 0;
+    font-size: clamp(2.3rem, min(11vw, 6.4svh), 4rem);
+  }
+  & .party-card .invite {
+    color: #2b1503;
+    padding: 0.06em 0.3em 0.02em 0.36em;
+    font-size: clamp(2.9rem, min(14vw, 8svh), 5rem);
+    letter-spacing: 0.08em;
+    background: linear-gradient(#fff8e6, #ffe7a8);
+    border: 3px solid var(--gold);
+    border-radius: 18px;
+    -webkit-text-stroke: 0;
+    transform: none;
+    filter: drop-shadow(0 5px 0 #6b3a06);
+    user-select: all;
+  }
+  & .party-card button {
+    font-size: clamp(19px, 3svh, 26px);
+  }
+  & .party-card .plain {
+    font-size: 1rem;
+  }
+  & .party-card input {
+    color: #2b1503;
+    background: #fff8e6;
+    border: 3px solid var(--gold);
+  }
+  & .solo-label::before,
+  & .solo-label::after {
+    background: #ffffff4d;
+  }
+  & .mic-choices button {
+    font-size: 1.02rem;
+    color: var(--cream);
+    border-color: #ffffff57;
+    background: linear-gradient(#4668c4, #2c4696);
+    box-shadow:
+      inset 0 -3px #16245a99,
+      0 3px #0a1230;
+  }
+  & .mic-choices [aria-pressed="true"] {
+    color: #2b1503;
+    border-color: #fff3cf;
+    background: linear-gradient(#ffdf7d, #f7b52c);
+    box-shadow: 0 1px #0a1230;
+  }
+  & .guest-list {
+    display: grid;
+    gap: 5px;
+  }
+  & .guest-list li {
+    padding: clamp(3px, 0.75svh, 8px) 11px;
+    font-size: clamp(15px, 2.2svh, 18px);
+    background: #ffffff17;
+    border: 0;
+    border-left: 6px solid var(--team, #ffffff40);
+    border-radius: 10px;
+  }
+  & .guest-list b {
+    color: var(--gold);
+  }
+  & .player-dot {
+    display: none;
+  }
+  & .party-note {
+    color: var(--ice);
+  }
+  & .jackpot {
+    color: var(--gold);
+    font-size: clamp(2.4rem, 7svh, 3.6rem);
+  }
+}
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.snow-party {
+    --panel: clamp(320px, 38vw, 460px);
+    grid-template: minmax(0, 1fr) / var(--panel) minmax(0, 1fr);
+    padding-left: max(var(--left), 4vw);
+
+    & .clear-area {
+      grid-area: 1 / 2;
+    }
+    & .party-card {
+      grid-area: 1 / 1;
+      width: 100%;
+    }
+  }
+}
+@media (min-aspect-ratio: 11/10) {
+  main.dimensional.snow-party.wide {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding-left: var(--left);
+    place-items: center;
+
+    & :is(.clear-area, .party-card) {
+      grid-area: 1 / 1;
+    }
+    & .party-card {
+      width: min(100%, 940px);
+    }
+  }
+}
+/* Too short for a tall card, so it opens out like a greetings card. */
+@media (min-aspect-ratio: 11/10) and (max-height: 500px) {
+  main.dimensional.snow-party {
+    --panel: clamp(380px, 60vw, 560px);
+    padding-left: max(var(--left), 2vw);
+  }
+  main.dimensional.snow-party .party-card:has(.guest-list) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-flow: dense;
+    align-content: center;
+    align-items: center;
+    column-gap: 18px;
+    padding: 12px 16px;
+
+    & > * {
+      grid-column: 2;
+    }
+    & > :is(.kicker, h1, h2, .jackpot, .guest-list),
+    & > .invite + .plain {
+      grid-column: 1;
+    }
+    & > :is(.kicker, h1, h2, .jackpot, .plain, .party-note) {
+      justify-self: center;
+    }
+    &:has(.invite) > .guest-list {
+      grid-row: 4 / span 3;
+    }
+    &:not(:has(.invite)) > .guest-list {
+      grid-area: 1 / 2 / span 3;
+    }
+  }
+}
+
+main.front .machine > .ribbon-button {
+  max-width: min(90vw, 360px);
+  margin-top: 14px;
+}
+main.front .machine [role="alert"] {
+  font-size: 16px;
+  color: #ffe6ae;
+}
+main.front:not(.dimensional) .machine::before {
+  content: "";
+  width: min(36svh, 75vw);
+  aspect-ratio: 1;
+  background: url("/santa-rest.webp") center / contain no-repeat;
+}
+main.front:not(.dimensional) .wordmark {
+  font-size: min(14vw, 9svh);
+  line-height: 1.05;
+  margin-bottom: 4svh;
+  & span { display: inline; }
+  & svg { display: none; }
+}
+@media (max-aspect-ratio: 11/10) {
+  main.dimensional.front .wordmark {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  main.dimensional.front {
+    padding-top: max(36px, var(--top));
+    grid-template-rows: minmax(0, 1fr);
+    & .clear-area { grid-area: 1 / 1; }
+  }
+}

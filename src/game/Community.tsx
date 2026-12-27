@@ -1,20 +1,19 @@
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { canSignIn } from "./account";
 import type { Live } from "./convex";
-
-const cash = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 0,
-});
+import { cash } from "./money";
 
 function grabName(live: Live, name: string) {
   return live.sample ? name.replace(/^Sample · /, "") : name;
 }
 
-export function Feed({ live }: { live?: Live }) {
-  const grab = live?.grabs[0];
+/** `hold` keeps the last line up: while a present is in the air, the news would name our own prize. */
+export function Feed({ live, hold }: { live?: Live; hold?: boolean }) {
+  const latest = live?.grabs[0];
+  const [grab, setGrab] = useState(latest);
+  if (!hold && grab !== latest) setGrab(latest);
   return (
     <div className="ticker">
       {live ? (
@@ -67,13 +66,13 @@ export function Community({
         </button>
       </div>
       <ol>
-        {board?.[when].map(({ nickname, haul }, i) => (
+        {board?.[when].map(({ name, haul }, i) => (
           <li key={i}>
-            {nickname} <b>{cash.format(haul / 100)}</b>
+            {name} <b>{cash(haul)}</b>
           </li>
         ))}
       </ol>
-      {!board?.[when].length && <p>{board ? "Finish a run to make the board" : "Loading…"}</p>}
+      {!board?.[when].length && <p>{board ? (canSignIn ? "Finish a run and save it with GitHub" : "No hauls yet") : "Loading…"}</p>}
       <h3>Recent grabs</h3>
       {live.grabs.map(({ nickname, name }, i) => (
         <p key={i}>

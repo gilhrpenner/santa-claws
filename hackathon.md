@@ -2,24 +2,27 @@
 
 - **Project:** Santa Claws
 - **Event:** Build Break
-- **What it does:** A Christmas claw machine where the claw is Santa. Steer him in four directions by keys, touch or yelling, solo on a shared pile or in Scream-Off rooms where friends shove him off target. In development, live with sample prizes.
+- **What it does:** Steer Santa by voice, grab a capsule, then keep the product or risk it for a jackpot. Play solo or race up to three friends in Claw Rush.
 - **Live app:** https://santa-claws.gilpenner.workers.dev
 - **Repo:** https://github.com/gilhrpenner/santa-claws
-- **Frontend:** Cloudflare Workers static assets
+- **Frontend:** Other (Cloudflare Workers static assets)
 - **Convex deployment:** https://tame-hornet-614.convex.cloud
 - **Components:** @convex-dev/rate-limiter
-- **Partner stack:** convex, sentry, assemblyai
-- **Convex features:** queries, realtime queries, mutations, internal functions, actions, scheduled functions, indexes, registered component
-- **Auth:** none
-- **AI models:** none
-- **Started:** 2026-12-27T01:01:56Z
-- **Last updated:** 2026-12-27T04:24:09Z
+- **Partner stack:** convex, workos, firecrawl, assemblyai, sentry, anchorbrowser
+- **Convex features:** queries, realtime queries, mutations, internal functions, actions, scheduled functions, crons, indexes, registered component, authentication
+- **Auth:** WorkOS
+- **AI models:** assemblyai-stt-3-7-realtime-agent
+- **Started:** 2026-12-27T02:32:20Z
+- **Last updated:** 2026-12-27T23:03:03Z
 
 ## Partner evidence
 
-- **Convex:** shared pile, runs, scores, live rooms and rate limits (`convex/turns.ts`, `convex/slots.ts`, `convex/rooms.ts`, `convex/roomInputs.ts`)
-- **AssemblyAI:** live recognition of five yelled commands over streaming, with short-lived tokens minted on the server (`src/voice/assembly.ts`, `src/voice/matcher.ts`, `convex/voice.ts`)
-- **Sentry:** browser error capture with personal data stripped, plus source maps (`src/instrument.ts`, `src/main.tsx`, `vite.config.ts`)
+- **Convex:** Replays grabs, settles contested balls, updates daily challenges and broadcasts race standings (`convex/turns.ts`, `convex/races.ts`, `convex/jackpot.ts`, `convex/rooms.ts`).
+- **WorkOS:** Optional GitHub sign-in lets a player publish a Top Haul after Convex verifies their identity (`src/game/account.ts`, `convex/auth.config.ts`, `convex/runs.ts`).
+- **Firecrawl:** An opt-in hourly job rechecks store prices and can discover a new product once per day when stock is low (`convex/crons.ts`, `convex/prizeIngest.ts`, `convex/prizes.ts`).
+- **AssemblyAI:** Recognizes five spoken commands using short-lived streaming tokens. A separate script records the announcer clips ahead of play (`convex/voice.ts`, `src/voice/assembly.ts`, `src/voice/matcher.ts`, `scripts/announcer.mjs`).
+- **Sentry:** Tracks browser errors, voice latency, mic failures, grab outcomes and frame times. Filters exclude speech and player details (`src/telemetry.ts`, `src/instrument.ts`, `tests/monitoring.spec.ts`).
+- **Anchor Browser:** Test tooling runs a private race in four cloud browsers with synthetic microphone input and checks all players see the same scores (`scripts/anchor-rooms.ts`, `scripts/anchor-lib.ts`).
 
 ## Log
 
@@ -59,3 +62,34 @@ computer voices on the live site, 31 gave the right result, with a median of
 known mishearings fixed most early misses (`src/voice/words.ts`). Real people
 yelling has not been tested yet. Added music and effects made in code, kept
 silent while a microphone is listening (`src/sound/`).
+
+### 2026-12-27 - working tree, partner integrations
+Added a five-command voice tutorial and product links on prize cards. Convex
+deals cached prizes at the start of a game, tracks daily challenges and records
+rare wins and jackpot payouts (`src/game/VoiceWarmUp.tsx`, `src/game/PrizeSource.tsx`,
+`convex/slots.ts`, `convex/jackpot.ts`). Guests can play without publishing a
+score. Four Anchor Browser sessions finished a private match with matching
+scores. Browser tests check the fields sent to Sentry.
+
+### 2026-12-27 - Claw Rush
+Replaced the turn-based room with a 30-second race. Each player steers their
+own Santa. Convex replays each grab and awards a contested ball once.
+The room reveals the prizes together. Capsule count decides the winner,
+with value breaking ties (`shared/race.ts`, `convex/races.ts`,
+`src/game/RaceResults.tsx`). AssemblyAI voices the countdown from bundled
+clips, so starting a race makes no speech synthesis requests.
+
+Four Anchor browsers tested the deployed race using synthetic microphone input.
+All 24 spoken grabs started a dive and all four clients agreed on the standings.
+See [the test and its limits](docs/ANCHOR.md).
+
+### 2026-12-27 - working tree, cabinet and videos
+Capsules fall into uneven piles. Santa swings, tilts on contact and can lose
+his grip during the lift. A dropped ball stays in the machine. A jackpot
+attempt keeps the original capsule's design (`src/scene/rain.ts`, `shared/grab.ts`,
+`src/scene/stage.ts`, `tests/jackpot-ball.spec.ts`).
+
+Added a 45-second trailer and a 20-second tutorial. Watching the tutorial
+during voice setup pauses recognition and keeps completed commands. The
+buttons sit below the captions (`src/game/GameVideo.tsx`, `src/game/Start.tsx`,
+`src/game/useVoice.ts`, `tests/tutorial.spec.ts`).

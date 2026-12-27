@@ -7,6 +7,7 @@ import {
   type YellEvent,
 } from "../../shared/contract";
 import { evaluateLanding } from "../../shared/sim";
+import { spoken } from "../voice/words";
 import { RoundClock } from "./clock";
 
 export const drills = {
@@ -69,14 +70,14 @@ export class Trial {
     this.expected = commands[index % commands.length];
     this.level = drill === "levels" ? levels[1 + (index % 3)] : index % 2 ? "scream" : "talk";
     const { x, z } = SLOTS[this.target];
-    const side = x < 0 ? "left" : x > 0 ? "right" : z < 0 ? "forward" : z > 0 ? "back" : "centre";
+    const side = x < 0 ? "left" : x > 0 ? "right" : z < 0 ? spoken.forward : z > 0 ? spoken.back : "centre";
     this.prompt = this.aiming
       ? "Land on " + side
       : drill === "combo"
         ? "Hold LEFT, then GRAB"
         : drill === "levels"
-          ? this.level + " · " + this.expected.toUpperCase()
-          : (control === "voice" ? this.level + " · " : "") + this.expected.toUpperCase();
+          ? this.level + " · " + spoken[this.expected].toUpperCase()
+          : (control === "voice" ? this.level + " · " : "") + spoken[this.expected].toUpperCase();
   }
 
   meter(meter: VoiceMeter, now: number) {

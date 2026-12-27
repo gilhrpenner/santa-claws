@@ -1,12 +1,11 @@
-import { CatmullRomCurve3, CylinderGeometry, Group, Mesh, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from "three";
+import { CylinderGeometry, Group, Mesh, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import { box, freeGeometry, Glue, solid } from "../kit/build";
 import { Hose } from "../kit/hose";
 import type { Studio } from "../kit/materials";
 import { mix } from "../kit/motion";
 import { ball, ring, sculpt } from "../kit/sculpt";
-import { INNER_X, INNER_Z, YOKE, type Layout, type Stage } from "../stage";
+import { INNER_X, INNER_Z, MODEL, type Layout, type Stage } from "../stage";
 import type { Part } from "../world";
-import { starShape } from "./cabinet";
 
 const from = new Vector3();
 const to = new Vector3();
@@ -14,7 +13,7 @@ const UP = new Vector3(0, 1, 0);
 const DOWN = new Vector3(0, -1, 0);
 const LILAC = "#6a35a8";
 
-/** The working gantry, the arch Santa hangs in, and the mitten that lives in the heap. */
+/** The working gantry, the swivel on Santa’s harness, and the mitten that lives in the heap. */
 export class Crane implements Part {
   readonly root = new Group();
   private rails = new Group();
@@ -23,7 +22,7 @@ export class Crane implements Part {
   private rollers: Mesh[] = [];
   private wheels: Mesh[] = [];
   private cable: Mesh;
-  private yoke = new Group();
+  private swivel = new Group();
   private thief = new Group();
   private sleeve: Hose;
   private grip: Mesh;
@@ -81,8 +80,13 @@ export class Crane implements Part {
       pattern: "diffuseColor.rgb = mix(vec3(0.14, 0.13, 0.17), vec3(0.75, 0.72, 0.7), band(vRest.y * 9.0 + atan(vRest.x, vRest.z) / 6.2831853, 0.5));",
     }), "cast");
 
-    this.yoke.add(...this.arch(studio, metal));
-    this.root.add(this.rails, this.bridge, this.trolley, this.cable, this.yoke);
+    // Brass ferrule and hinged eye seated on the model’s existing back plate.
+    const ferrule = new Glue()
+      .add(new TorusGeometry(0.115, 0.036, 10, 24), "#fff")
+      .add(new CylinderGeometry(0.104, 0.127, 0.23, 18), "#fff", { p: [0, 0.19, 0] })
+      .add(new CylinderGeometry(0.125, 0.125, 0.04, 18), "#fff", { p: [0, 0.29, 0] });
+    this.swivel.add(ferrule.mesh(studio.gold, "cast"));
+    this.root.add(this.rails, this.bridge, this.trolley, this.cable, this.swivel);
 
     const mitten = sculpt(
       [
@@ -104,28 +108,6 @@ export class Crane implements Part {
     this.root.add(this.thief);
   }
 
-  /** A bucket handle, bolted to his belt, with a hub on top where a claw would normally go. */
-  private arch(studio: Studio, metal: ReturnType<Studio["make"]>) {
-    const path: Vector3[] = [];
-    for (const [x, y] of [[1.52, -0.06], [1.62, 0.9], [1.6, 1.9], [1.32, 2.72], [0.72, 3.14], [0, 3.24]] as const) path.push(new Vector3(x, y, 0));
-    const whole = [...path, ...path.slice(0, -1).reverse().map((p) => new Vector3(-p.x, p.y, 0))];
-    const bail = new Mesh(new TubeGeometry(new CatmullRomCurve3(whole), 72, 0.085, 12), studio.make({
-      rough: 0.35, coat: 0.8, painted: false, depth: 0,
-      pattern: "diffuseColor.rgb = mix(vec3(0.62, 0.012, 0.03), vec3(1.0, 0.93, 0.82), band((vRest.y - abs(vRest.x) * 0.9) * 1.7, 0.5));",
-    }));
-    bail.castShadow = true;
-    const hub = new Glue()
-      .add(new CylinderGeometry(0.36, 0.46, 0.2, 28), "#e4e8f0", { p: [0, 3.2, 0] })
-      .add(new CylinderGeometry(0.28, 0.36, 0.14, 28), "#c2182a", { p: [0, 3.36, 0] })
-      .add(new TorusGeometry(0.13, 0.05, 10, 22), "#fff", { p: [0, YOKE + 0.05, 0] });
-    const bolts = new Glue();
-    for (const x of [-1, 1]) {
-      bolts.add(new CylinderGeometry(0.25, 0.25, 0.2, 24), "#fff", { p: [x * 1.5, 0, 0], r: [0, 0, Math.PI / 2] });
-      bolts.add(starShape(0.17, 0.08), "#fff", { p: [x * 1.6, 0, 0], r: [0, (x * Math.PI) / 2, 0] });
-    }
-    return [bail, hub.mesh(metal, "cast"), bolts.mesh(studio.gold, "cast")];
-  }
-
   arrange({ railY }: Layout) {
     this.rails.position.y = railY;
     this.bridge.position.y = railY;
@@ -141,15 +123,15 @@ export class Crane implements Part {
     for (const wheel of this.wheels) wheel.rotation.z = -state.trolleyX / 0.2;
 
     const { size } = layout;
-    this.yoke.position.copy(santa.at);
-    this.yoke.quaternion.copy(santa.yoke);
-    this.yoke.scale.setScalar(size);
     from.set(state.trolleyX, layout.railY - 0.4, state.trolleyZ);
-    to.set(0, YOKE * size, 0).applyQuaternion(santa.lean).add(santa.at);
+    to.set(0, 0, -0.272 * MODEL * size).applyQuaternion(santa.body).add(santa.at);
+    this.swivel.position.copy(to);
+    this.swivel.scale.setScalar(size);
     this.cable.position.copy(from).add(to).multiplyScalar(0.5);
-    to.sub(from);
-    this.cable.scale.set(1, Math.max(0.01, to.length()), 1);
-    this.cable.quaternion.setFromUnitVectors(UP, to.normalize());
+    from.sub(to);
+    this.cable.scale.set(0.85, Math.max(0.01, from.length()), 0.85);
+    this.cable.quaternion.setFromUnitVectors(UP, from.normalize());
+    this.swivel.quaternion.copy(this.cable.quaternion);
 
     this.thief.visible = thief.shown;
     if (!thief.shown) return;

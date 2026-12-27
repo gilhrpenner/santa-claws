@@ -1,74 +1,58 @@
+import { BODY_SIZE, MODEL, REACH, MAX_X, MAX_Z, proneYaw } from "../../shared/contact";
 import { Quaternion, Vector3 } from "three";
 import {
   CHUTE,
   SLOTS,
   type Direction,
+  type Knock,
   type Phase,
   type Prize,
   type SceneState,
   type Tier,
 } from "../../shared/contract";
-import { clamp, ease, easeOutBack, mix, smooth, Spring } from "./kit/motion";
+import { LIFT_MS, OPEN_MS, PHASE_MS, UNWRAP_MOTION_MS, UPGRADE_MS, unwrapMotion } from "../../shared/timing";
+import { Sling } from "./contact";
+import { BED_Y, GUARD, INNER_X, INNER_Z, CENTRE, type Pile } from "../../shared/heap";
+import { pileFor } from "../../shared/pile";
+import { GLASS, ROPE, swingStep } from "../../shared/swing";
+import { bounceOut, clamp, ease, easeOutBack, mix, smooth, Spring } from "./kit/motion";
+import { dealPartners } from "../partners";
+import { Rain, type Hit } from "./rain";
 
-/** World measurements. x runs left to right, y up from the cabinet floor, z towards the player. */
-export const INNER_X = 6;
-export const INNER_Z = 4.35;
+export { GUARD, INNER_X, INNER_Z } from "../../shared/heap";
+
 /** The snow the machine stands on. */
 export const GROUND = -4.2;
 /** The hole the prizes fall down, and the clear guard that keeps the pile out of it. */
 export const PIT = { x0: -4.15, x1: -1.05, z0: 1.05, z1: 4.05 } as const;
-export const GUARD = { x: -0.92, z: 0.92, height: 1.75 } as const;
+
 /** Where a dropped present ends up: in the snow outside the prize door. */
 export const DOORSTEP = { x: CHUTE.x, z: 8.3 } as const;
 
-/** Santa turns about his hips. All of these are in his own units, before `layout.size`. */
-export const HIP = 0.35;
-export const YOKE = 3.45;
-/** Hips to the top of his head, which is what lands on a present. */
-const CROWN = 3.02;
-const HALF = 1.42;
+/** Model metres to cabinet units, before responsive scaling. The origin is the back harness. */
+export { MODEL, REACH } from "../../shared/contact";
+export const HARNESS = 1.08;
+export const HIP = (0.82 - HARNESS) * MODEL;
+// Keep the suspension length independent of Santa's size.
+const HANG = 4.46;
 /** He looks towards the camera, which stands a little to the left. */
 export const FACING = -0.17;
-/** The game's pendulum: landing = trolley + swing x rope. */
-const ROPE = 2.6;
-
-export const PRESENT: Record<Tier, readonly [number, number, number]> = {
-  1: [1.12, 0.84, 0.96],
-  2: [1.14, 1.0, 1.0],
-  3: [1.2, 1.12, 1.06],
-};
-export const JACKPOT = { w: 1.62, h: 1.24 } as const;
-
-/** Tissue paper under the toys. It climbs towards the back, so every row can be seen. */
-export const mound = (x: number, z: number) =>
-  0.1 +
-  1.6 * smooth(3.4, -3.6, z) +
-  0.3 * smooth(3.6, 6, Math.abs(x)) * smooth(3.5, -1, z) +
-  0.07 * Math.sin(x * 1.3 + z * 0.9) * Math.cos(z * 1.1 - x * 0.4);
 
 const inPit = (x: number, z: number) => x < GUARD.x && z > GUARD.z;
-
-/** Roughly where the top of the heap is. */
-export const pileHeight = (x: number, z: number) => (inPit(x, z) ? GUARD.height : mound(x, z) + 0.55);
-
-const seatOf = (i: number, tier: Tier) => {
-  const { x, z } = SLOTS[i]!;
-  return mound(x, z) + 0.36 + PRESENT[tier][1] / 2;
-};
 
 export type Layout = {
   /** 0 is a wide window, 1 a tall phone, where the machine grows upwards to use the room. */
   tall: number;
   railY: number;
-  /** Height of his hips when he hangs still. */
+  /** Height of his chest while hanging upright. */
   hangY: number;
   size: number;
 };
 
 export const layoutFor = (tall: number): Layout => {
-  const size = mix(1.13, 1.28, tall);
-  const railY = mix(10.6, 12.6, tall);
-  return { tall, railY, size, hangY: railY - 0.5 - YOKE * size };
+  const size = BODY_SIZE;
+  const railY = mix(13.15, 14.85, tall);
+  return { tall, railY, size, hangY: railY - HANG };
 };
 
 export const WAY: Record<Direction, readonly [number, number]> = {
@@ -80,7 +64,7 @@ export const WAY: Record<Direction, readonly [number, number]> = {
 
 export type SlotView = {
   tier: Tier;
-  /** Middle of the box, so it can tumble. */
+  /** Center of the capsule, so it can tumble. */
   at: Vector3;
   turn: Quaternion;
   scale: number;
@@ -90,7 +74,7 @@ export type SlotView = {
 };
 
 export type Burst =
-  | { kind: "snow" | "soot" | "steam" | "confetti" | "coal" | "pow" | "sparkle"; at: Vector3; power: number }
+  | { kind: "snow" | "steam" | "confetti" | "pow" | "sparkle"; at: Vector3; power: number }
   | { kind: "paper"; at: Vector3; power: number; tier: Tier | 4 };
 
 /** Phases that can still be about the glowing box once it has been offered. */
@@ -99,6 +83,12 @@ const RISK_FOLLOWERS: readonly Phase[] = [
 ];
 const AIMING: readonly Phase[] = ["attract", "aiming", "risking", "plunging", "grabbing"];
 const HOLDING: readonly Phase[] = ["grabbing", "lifting", "carrying", "dropping"];
+
+/** How far into the reveal the wrapping bursts. The page names the prize at the same moment. */
+const POP = OPEN_MS / UNWRAP_MOTION_MS;
+
+/** Seconds a replacement takes to drop in. */
+const REFILL = 1.15;
 
 const UP = new Vector3(0, 1, 0);
 const RIGHT = new Vector3(1, 0, 0);
@@ -114,6 +104,11 @@ const REST_TURN = SLOTS.map((_, i) => restTurn(i));
  */
 export class Stage {
   layout = layoutFor(0);
+  pile: Pile = pileFor();
+  /** The partner on every ball of the filling, presents first. */
+  partners = dealPartners();
+  /** The slot the jackpot ball came from. Outlives the turn, so it fades out unchanged. */
+  jackpotSlot = CENTRE;
   state!: SceneState;
   time = 0;
   dt = 0;
@@ -123,19 +118,24 @@ export class Stage {
   progress = 0;
   bursts: Burst[] = [];
   shake = 0;
+  /** The filling on its way down, and how each ball has tumbled so far. */
+  rain?: Rain;
+  readonly rolls: Quaternion[] = [];
+  /** Balls that knocked into something this frame. */
+  hits: readonly Hit[] = [];
+  /** Off while the picture is still hidden, so nobody misses the first ball. */
+  curtain = false;
+  calm = false;
 
   santa = {
     at: new Vector3(0, 5, 0),
     v: new Vector3(),
-    a: new Vector3(),
     /** Follows the cable. */
     lean: new Quaternion(),
-    /** Lean plus the turn about the cable: the yoke. */
-    yoke: new Quaternion(),
-    /** The yoke plus the somersault: Santa himself. */
+    /** The harness pitches a quarter turn into the flying position. */
     body: new Quaternion(),
-    /** 0 upright, 1 head down with his face still to the camera. */
-    dive: 0,
+    /** 0 hanging upright, 1 prone. */
+    flight: 0,
     squash: 0,
     /** How hard he is squashed against the glass, and which way. */
     press: 0,
@@ -151,16 +151,17 @@ export class Stage {
   push = { x: 0, z: 0 };
   blast = 0;
   dizzy = 0;
-  soot = 0;
   risky = false;
   carry: "nothing" | "present" | "jackpot" = "nothing";
-  /** Middle of whatever he hugs, or would hug. */
+  /** Center of the grip in cabinet coordinates. */
   hold = new Vector3();
-  /** The same spot in his own space, before scaling, measured from the hips. */
-  hug = new Vector3();
+  /** Grip correction in model coordinates for uneven landings and edge grabs. */
+  reachOffset = new Vector3();
+  /** Radius of the capsule in model metres. */
+  radius = 0;
   slots: SlotView[] = SLOTS.map((slot, i) => ({
     tier: slot.tier,
-    at: new Vector3(slot.x, seatOf(i, slot.tier), slot.z),
+    at: new Vector3().copy(this.pile.seats[i]!),
     turn: REST_TURN[i]!.clone(),
     scale: 1, squash: 0, held: 0, shown: true,
   }));
@@ -182,16 +183,20 @@ export class Stage {
   private last = new Vector3();
   private lastRaw = new Vector3();
   private lastTrolley = { x: 0, z: 0, vx: 0, vz: 0 };
-  private swayX = new Spring(0, 18, 3);
-  private swayZ = new Spring(0, 18, 3);
+  private swayX = { swing: 0, turn: 0 };
+  private swayZ = { swing: 0, turn: 0 };
+  private knocks = 0;
+  /** A bounce at one of the sides, for this frame only. */
+  knock?: Knock;
   private squash = new Spring(0, 190, 11);
   private carried = -1;
   private filled: boolean[] = [];
   private popped: number[] = SLOTS.map(() => 9);
   private dropFrom = 0;
-  private diveFrom = 0;
+  private pitch = 0;
+  readonly contact = new Sling(this.pile);
+  private tip = new Spring(0, 740, 42);
   private landY = 4;
-  private spin = 1;
   private from = new Vector3();
   private fromTurn = new Quaternion();
   private lastCharge = 0;
@@ -200,6 +205,7 @@ export class Stage {
   private lastSwing = 0;
   private boxAt = new Vector3();
   private freed = false;
+  private seed?: number;
 
   burst(burst: Burst) {
     if (this.bursts.length < 24) this.bursts.push(burst);
@@ -219,8 +225,10 @@ export class Stage {
     this.state = state;
     this.dt = dt;
     this.time += dt;
+    if (state.jackpotSlot != null) this.jackpotSlot = state.jackpotSlot;
     const changed = first || state.phase !== this.phase;
     const before = this.phase;
+    const wasRisky = this.risky;
     this.progress = clamp(state.progress);
     if (changed) {
       this.phase = state.phase;
@@ -228,10 +236,27 @@ export class Stage {
       this.enter(before, first);
     } else this.since += dt;
 
+    // The jackpot temporarily hides all regular prizes. Restoring the same pile
+    // must not look like a simultaneous restock of every slot.
+    if (wasRisky && !this.risky) {
+      this.filled = state.slots.map(slot => slot.filled);
+      this.popped.fill(9);
+    }
+    this.fill(state, first);
     this.effort(dt);
     this.moveSanta(dt, first, changed);
+    this.pour(dt);
     this.moveSlots(dt, first);
     this.movePrizes(dt);
+    // Show the last few millimetres of lost purchase before the free fall.
+    if (state.slipAt && state.holding && (this.phase === "lifting" || this.phase === "carrying")) {
+      const elapsed = LIFT_MS + (this.phase === "lifting" ? 0 : PHASE_MS.lifting)
+        + this.progress * PHASE_MS[this.phase];
+      const loose = smooth(state.slipAt - 240, state.slipAt, elapsed);
+      const ball = this.risky ? this.jackpot : this.slots[this.carried];
+      if (ball) ball.at.y -= loose * this.radius * MODEL * this.layout.size * 0.44;
+      this.grip *= 1 - 0.35 * loose;
+    }
     this.moveThief();
     this.moveElf(dt);
     this.shake = ease(this.shake, 0, 6, dt);
@@ -240,21 +265,70 @@ export class Stage {
     // Back for the whole machine while a present comes out of it, in for everything else.
     const whole = phase === "attract" || phase === "dropping" || (phase === "unwrapping" && this.reveal < 0.12);
     this.focus = first ? Number(!whole) : ease(this.focus, whole ? 0 : 1, phase === "attract" ? 1.6 : 3, dt);
-    const intimate = phase === "grabbing" || (phase === "plunging" && this.progress > 0.5) || (phase === "lifting" && this.progress < 0.35);
-    this.close = ease(this.close, intimate ? 1 : 0, intimate ? 5 : 2.4, dt);
+    // Track the descent, linger on the hands as the cable takes the weight,
+    // then pull back before the trolley crosses to the chute.
+    const intimate = phase === "plunging" ? smooth(0.12, 0.8, this.progress)
+      : phase === "grabbing" ? 1 : phase === "lifting" ? 1 - smooth(0.23, 0.85, this.progress) : 0;
+    this.close = ease(this.close, intimate, 8, dt);
+  }
+
+  /** A new filling rains in while nobody is playing. Mid-game it simply lies there. */
+  private fill({ pile: seed, phase }: SceneState, first: boolean) {
+    if (seed !== this.seed) {
+      this.seed = seed;
+      this.partners = dealPartners(seed);
+    }
+    const pile = pileFor(seed);
+    if (pile !== this.pile || (first && seed !== undefined)) {
+      this.pile = pile;
+      this.contact.fill(pile);
+      this.slots.forEach(({ at }, i) => at.copy(pile.seats[i]!));
+      this.rain = undefined;
+      if (phase === "attract" && !this.calm && seed !== undefined) {
+        this.rain = new Rain(pile, this.layout.railY + 0.4, seed);
+        this.rolls.length = 0;
+        for (const _ of pile.spheres) this.rolls.push(new Quaternion());
+      }
+    }
+  }
+
+  private pour(dt: number) {
+    const { rain, santa, rolls, phase } = this;
+    this.hits = [];
+    if (!rain || this.curtain) return;
+    // The game does not wait for the last ball to roll home.
+    const hurry = phase === "attract" ? 1 : 2.2;
+    rain.step(dt * hurry, santa.at);
+    if (phase !== "attract" && phase !== "aiming" && phase !== "risking") rain.finish();
+    this.hits = rain.hits;
+    rain.drops.forEach(({ spin, calm, state }, i) => {
+      const turn = rolls[i]!;
+      if (state === "home") return void turn.identity();
+      v.set(spin.x, spin.y, spin.z);
+      const speed = v.length();
+      if (speed > 0.01) turn.premultiply(q.setFromAxisAngle(v.divideScalar(speed), speed * dt * hurry));
+      if (calm > 0) turn.slerp(q.identity(), 1 - Math.exp(-14 * calm * dt * hurry));
+    });
+    for (const { power, on, x, y, z } of rain.hits) {
+      if (on === "santa") {
+        this.squash.v -= power * 5;
+        santa.v.x += clamp(santa.at.x - x, -1, 1) * power;
+      } else if (on === "velvet" && power > 0.55)
+        this.burst({ kind: "snow", at: new Vector3(x, y - 0.5, z), power: power * 0.3 });
+      this.shake = Math.max(this.shake, power * 0.07);
+    }
+    if (rain.done) this.rain = undefined;
   }
 
   private enter(before: Phase, first: boolean) {
-    const { phase, state, santa } = this;
+    const { phase, state } = this;
     // After the glowing box appears, a plunge with no slot is a plunge at the box.
     if (phase === "risking") this.risky = true;
     else if (!RISK_FOLLOWERS.includes(phase) || state.targetSlot !== null) this.risky = false;
-    this.landed = false;
+    if (phase !== "grabbing" || before !== "plunging") this.landed = false;
     this.dropFrom = first ? 0 : this.drop;
-    this.diveFrom = first ? 0 : santa.dive;
-    // He somersaults with his head towards the middle, so his boots have room by the glass.
-    if (phase === "plunging") this.spin = santa.at.x > 0 ? -1 : 1;
-
+    // In a race he aims again straight away. The ball is out in the snow, not back in the pile.
+    if (before === "dropping" && phase === "aiming" && this.carried >= 0) this.slots[this.carried]!.scale = 0;
     if (HOLDING.includes(phase) || phase === "slipped" || phase === "snatched" || phase === "unwrapping") {
       if (state.targetSlot !== null) this.carried = state.targetSlot;
     } else this.carried = -1;
@@ -312,66 +386,72 @@ export class Stage {
   private moveSanta(dt: number, first: boolean, changed: boolean) {
     const { state, phase, progress: p, layout, santa } = this;
     const { size, railY, hangY } = layout;
+    // The tilt starts once per game, independent of how many attempts the player takes.
+    const flying = phase !== "attract";
+    this.pitch = first ? Number(flying) : clamp(this.pitch + (flying ? 1 : -1) * dt / 0.46);
+    santa.flight = smooth(0, 1, this.pitch);
+    const target = state.targetSlot === null ? undefined : this.pile.seats[state.targetSlot];
+    // Close empty hands into a loose fist on a miss.
+    const radius = this.risky && state.jackpotContact !== false ? this.jackpotRadius : target?.r;
+    this.radius = radius === undefined ? 0.065 : radius / (MODEL * size);
     if (phase === "plunging") {
-      // A gulp upwards, the tumble, then gravity.
-      this.drop = p < 0.16 ? -0.09 * Math.sin((p / 0.16) * Math.PI) : ((p - 0.16) / 0.84) ** 2.1;
-      santa.dive = Math.max(this.diveFrom * (1 - p), smooth(0.06, 0.68, p));
+      // The winch takes up the slack, then pays out and brakes just above the heap.
+      this.drop = p < 0.12 ? -0.035 * Math.sin((p / 0.12) * Math.PI) : smooth(0.12, 1, p);
       this.grip = 0;
     } else if (phase === "grabbing") {
       this.drop = 1;
-      santa.dive = 1;
-      this.grip = easeOutBack(smooth(0.04, 0.42, p), 1.4);
+      this.grip = smooth(0.1, 0.62, p);
     } else if (phase === "lifting") {
-      this.drop = 1 - smooth(0.04, 0.92, p);
-      santa.dive = 1 - smooth(0.32, 0.88, p);
-      this.grip = 1;
+      this.drop = 1 - smooth(0.04, 0.98, p);
+      this.grip = state.holding ? 1 : 1 - smooth(0.15, 0.65, p);
     } else if (phase === "slipped" || phase === "snatched") {
       const go = phase === "slipped" ? smooth(0.2, 1, p) : smooth(0.55, 1, p);
       this.drop = this.dropFrom * (1 - go);
-      santa.dive = this.diveFrom * (1 - go);
       this.grip = ease(this.grip, 0, 14, dt);
     } else if (phase === "dropping") {
       this.drop = ease(this.drop, 0, 8, dt);
-      santa.dive = ease(santa.dive, 0, 8, dt);
-      this.grip = Math.min(this.grip, 1 - smooth(0.04, 0.14, p));
+      this.grip = 1 - smooth(0, 0.16, p);
     } else {
       this.drop = first ? 0 : ease(this.drop, 0, 5, dt);
-      santa.dive = first ? 0 : ease(santa.dive, 0, 7, dt);
       this.grip = phase === "carrying" ? 1 : ease(this.grip, 0, 8, dt);
     }
 
     // While the game aims, its landing point is the truth. Afterwards he swings on his own.
     const trolley = this.lastTrolley;
     if (AIMING.includes(phase)) {
-      this.swayX.x = state.landingX - state.trolleyX;
-      this.swayZ.x = state.landingZ - state.trolleyZ;
-      this.swayX.v = this.swayZ.v = 0;
+      // Keep his momentum, so he swings on where the game's own pendulum stops.
+      const swing = (sway: typeof this.swayX, now: number) => {
+        if (dt > 0 && !first) sway.turn = clamp((now - sway.swing) / dt, -4, 4);
+        sway.swing = now;
+      };
+      swing(this.swayX, (state.landingX - state.trolleyX) / ROPE);
+      swing(this.swayZ, (state.landingZ - state.trolleyZ) / ROPE);
     } else if (dt > 0) {
       const jump = first || changed;
       const vx = jump ? 0 : clamp((state.trolleyX - trolley.x) / dt, -12, 12);
       const vz = jump ? 0 : clamp((state.trolleyZ - trolley.z) / dt, -12, 12);
-      if (!jump) {
-        this.swayX.v -= (vx - trolley.vx) * 0.3;
-        this.swayZ.v -= (vz - trolley.vz) * 0.3;
-      }
+      swingStep(this.swayX, state.trolleyX, vx, jump ? vx : trolley.vx, GLASS.x, dt);
+      swingStep(this.swayZ, state.trolleyZ, vz, jump ? vz : trolley.vz, GLASS.z, dt);
       trolley.vx = vx;
       trolley.vz = vz;
-      this.swayX.step(0, dt);
-      this.swayZ.step(0, dt);
     }
     trolley.x = state.trolleyX;
     trolley.z = state.trolleyZ;
 
-    const reachX = INNER_X - HALF * size;
-    const reachZ = INNER_Z - 1.28 * size;
-    const wantX = state.trolleyX + this.swayX.x;
-    const wantZ = state.trolleyZ + this.swayZ.x;
-    const x = clamp(wantX, -reachX, reachX);
-    const z = clamp(wantZ, -reachZ, reachZ);
-    const rope = railY - hangY;
+    const wantX = state.trolleyX + this.swayX.swing * ROPE;
+    const wantZ = state.trolleyZ + this.swayZ.swing * ROPE;
+    if (phase === "deciding" || phase === "risking" || phase === "plunging") this.boxAt.set(state.jackpotX, 0, state.jackpotZ);
+    const dock = this.risky && state.jackpotContact !== false && Math.hypot(wantX - this.boxAt.x, wantZ - this.boxAt.z) < 1.2 ? this.boxAt : target;
+    // Descend on the actual swing. The hands spread around a contacted
+    // shell before closing, without pulling it off its seat.
+    const settle = dock ? smooth(0.4, 1, this.drop) : 0;
+    const x = clamp(wantX, -MAX_X, MAX_X);
+    const z = clamp(wantZ, -MAX_Z, MAX_Z);
+    const restY = hangY + 0.74 * santa.flight;
+    const rope = railY - restY;
     const off = Math.min(rope * 0.86, Math.hypot(x - state.trolleyX, z - state.trolleyZ));
     // The winch pays out a little as he swings, so his face never disappears behind the sign.
-    const hung = hangY + (rope - Math.sqrt(rope * rope - off * off)) * 0.42;
+    const hung = restY + (rope - Math.sqrt(rope * rope - off * off)) * 0.46;
     if (phase === "plunging" || phase === "grabbing" || first) this.landY = this.landing(x, z);
     const y = mix(hung, this.landY, this.drop);
 
@@ -379,10 +459,10 @@ export class Stage {
     v.set(x, y, z);
     if (!first && (changed || v.distanceTo(this.lastRaw) > 1.4)) this.slide.copy(santa.at).sub(v);
     this.lastRaw.copy(v);
-    this.slide.multiplyScalar(Math.exp(-7 * dt));
+    this.slide.multiplyScalar(Math.exp(-7 * dt) * (1 - settle));
     santa.at.copy(v).add(this.slide);
-    santa.at.x = clamp(santa.at.x, -reachX, reachX);
-    santa.at.z = clamp(santa.at.z, -reachZ, reachZ);
+    santa.at.x = clamp(santa.at.x, -MAX_X, MAX_X);
+    santa.at.z = clamp(santa.at.z, -MAX_Z, MAX_Z);
 
     const overX = wantX - x;
     const overZ = wantZ - z;
@@ -393,49 +473,105 @@ export class Stage {
       santa.pressX = overX / len;
       santa.pressZ = overZ / len;
     }
+    this.bounce(first);
 
     v.set(state.trolleyX - santa.at.x, railY - santa.at.y, state.trolleyZ - santa.at.z).normalize();
-    santa.lean.setFromUnitVectors(UP, v);
-    const spun = santa.dive * Math.PI * this.spin;
-    santa.yoke.copy(santa.lean).multiply(q.setFromAxisAngle(UP, FACING * (1 - 0.2 * santa.dive) + spun));
-    santa.body.copy(santa.yoke).multiply(q.setFromAxisAngle(RIGHT, santa.dive * Math.PI));
+    // Bank into the arc, then level the hands before the cable goes slack.
+    santa.lean.identity().slerp(q.setFromUnitVectors(UP, v), (1 - clamp(this.drop)) * 0.63);
+    const yaw = mix(FACING, proneYaw(x, z), santa.flight);
+    const scale = MODEL * size;
+    const touching = this.drop > 0.32 && !this.risky &&
+      (phase === "plunging" || phase === "grabbing" || phase === "lifting" || phase === "snatched");
+    if (touching) this.contact.solve(santa.at.x, santa.at.y, santa.at.z, yaw, scale, state);
+    this.contact.settle(touching, dt);
+    const tilt = this.tip.step(touching ? this.contact.pitch : 0, dt);
+    // Establish the hand centre before the body pivots so both palms stay
+    // on the same capsule as the harness rocks above it.
+    santa.body.copy(santa.lean).multiply(q.setFromAxisAngle(UP, yaw))
+      .multiply(q.setFromAxisAngle(RIGHT, santa.flight * Math.PI / 2));
+    this.hold.set(0, 0, REACH * scale).applyQuaternion(santa.body).add(santa.at);
+    if (dock && settle > 0) {
+      const close = mix(0.65, 1, this.grip) * settle;
+      this.hold.x = mix(this.hold.x + (wantX - x) * settle, dock.x, close);
+      this.hold.z = mix(this.hold.z + (wantZ - z) * settle, dock.z, close);
+    }
+    if (touching) santa.at.y += this.contact.rise;
+    santa.body.multiply(q.setFromAxisAngle(RIGHT, -tilt));
+    this.reachOffset.copy(this.hold).sub(santa.at)
+      .applyQuaternion(q.copy(santa.body).invert()).divideScalar(scale);
+    this.reachOffset.z -= REACH;
 
     if (this.drop > 0.985 && !this.landed && (phase === "plunging" || phase === "grabbing")) {
       this.landed = true;
       this.squash.v -= 8;
-      this.shake = 0.55;
-      this.burst({ kind: "snow", at: v.set(santa.at.x, this.landY - CROWN * size, santa.at.z).clone(), power: 1.1 });
+      this.shake = 0.22;
+      this.burst({ kind: "snow", at: v.set(santa.at.x, this.hold.y - 0.4, santa.at.z).clone(), power: 0.35 });
+    }
+
+    // Two glints where the mittens take the weight. A miss gets only the
+    // landing puff, and joining a flight in progress never replays the cue.
+    if (changed && !first && phase === "lifting" && state.holding && radius !== undefined) {
+      this.squash.v += 3;
+      for (const side of [-1, 1]) {
+        const at = new Vector3(side * radius, 0, 0).applyQuaternion(santa.body).add(this.hold);
+        this.burst({ kind: "sparkle", at, power: 0.55 });
+      }
     }
 
     if (dt > 0) {
       const speed = v.copy(santa.at).sub(this.last).divideScalar(dt).clampLength(0, 40);
       if (first) speed.set(0, 0, 0);
       const k = 1 - Math.exp(-18 * dt);
-      const was = santa.v.clone();
       santa.v.lerp(speed, k);
-      santa.a.lerp(was.subVectors(santa.v, was).divideScalar(dt), 1 - Math.exp(-12 * dt));
       santa.squash = clamp(this.squash.step(clamp(-santa.v.y * 0.012, -0.12, 0.2), dt), -0.3, 0.3);
     }
     this.last.copy(santa.at);
-
-    // Under his hat when he is head down, in front of his belly when he is not. The present
-    // travels round the front of his face between the two.
-    const angle = mix(-0.76, Math.PI / 2, smooth(0, 1, santa.dive));
-    const reach = mix(2.2, 2.3, santa.dive);
-    this.hug.set(0, 1.25 + Math.sin(angle) * reach, Math.cos(angle) * reach);
-    this.hold.copy(this.hug).multiplyScalar(size)
-      .applyQuaternion(santa.body).add(santa.at);
   }
 
-  /** Height of his hips when his head touches down at this spot. */
+  /**
+   * He squashes against the glass, knocks the frost off it and sees a few stars. When the trolley
+   * runs into the end of its rail, the whole gantry jolts.
+   */
+  private bounce(first: boolean) {
+    const { santa, state: { knock } } = this;
+    const count = knock?.count ?? 0;
+    this.knock = !first && knock && count > this.knocks ? knock : undefined;
+    this.knocks = count;
+    if (!this.knock) return;
+    const { x, z, speed, on } = this.knock;
+    if (on === "rail") {
+      const power = clamp(speed / 26);
+      this.shake = Math.max(this.shake, 0.15 + 0.5 * power);
+      this.dizzy = clamp(this.dizzy + 0.3 * power);
+      const { trolleyX, trolleyZ } = this.state;
+      const at = new Vector3(trolleyX + x * 0.5, this.layout.railY - 0.35, trolleyZ + z * 0.5);
+      return this.burst({ kind: "sparkle", at, power: 0.4 + 0.9 * power });
+    }
+    const power = clamp(speed / 10);
+    santa.press = Math.max(santa.press, 0.35 + 0.65 * power);
+    santa.pressX = x;
+    santa.pressZ = z;
+    this.squash.v += 3 + 5 * power;
+    this.shake = Math.max(this.shake, 0.1 + 0.4 * power);
+    this.dizzy = clamp(this.dizzy + 0.25 * power);
+    const at = santa.at.clone().add(v.set(x * 0.95, 0.35, z * 0.95));
+    this.burst({ kind: "snow", at, power: 0.4 + 0.9 * power });
+    if (power > 0.4) this.burst({ kind: "pow", at: at.clone(), power });
+  }
+
+  /** Put the center of the open claw at the equator of the stationary capsule. */
   private landing(x: number, z: number) {
-    const { state, layout, jackpot } = this;
-    const target = state.targetSlot === null ? undefined : this.slots[state.targetSlot];
-    let top = pileHeight(x, z) + 0.1;
-    // Where the present stands, not where it is: by now he may be holding it.
-    if (target && this.filledIn(state.targetSlot!)) top = seatOf(state.targetSlot!, target.tier) + PRESENT[target.tier][1] / 2 + 0.05;
-    else if (this.risky && Math.hypot(jackpot.at.x - x, jackpot.at.z - z) < 1.2) top = this.boxY() + JACKPOT.h / 2 + 0.1;
-    return top + CROWN * layout.size;
+    const { state, layout, pile } = this;
+    const i = state.targetSlot;
+    let center = this.surface(x, z) + 0.38;
+    if (i !== null && this.slots[i] && this.filledIn(i)) center = pile.seats[i]!.y;
+    else if (this.risky && Math.hypot(this.boxAt.x - x, this.boxAt.z - z) < 1.2) center = this.boxY();
+    return center + REACH * MODEL * layout.size;
+  }
+
+  /** Roughly where the top of the heap is. */
+  surface(x: number, z: number) {
+    return inPit(x, z) ? GUARD.height : BED_Y + 0.25;
   }
 
   private filledIn(i: number) {
@@ -443,7 +579,12 @@ export class Stage {
   }
 
   private boxY() {
-    return pileHeight(this.boxAt.x, this.boxAt.z) + 0.25 + JACKPOT.h / 2;
+    return this.surface(this.boxAt.x, this.boxAt.z) + 0.25 + this.jackpotRadius;
+  }
+
+  /** The jackpot ball keeps the size it had in the pile. */
+  get jackpotRadius() {
+    return this.pile.seats[this.jackpotSlot]!.r;
   }
 
   /** Down the hole, out of the door and into the snow. */
@@ -486,21 +627,24 @@ export class Stage {
 
     slots.forEach((slot, i) => {
       const info = state.slots[i];
-      const filled = info?.filled ?? false;
+      const home = this.pile.seats[i]!;
+      const mine = this.carried === i && !this.risky;
+      // The slip animation already returns this shell to the pile. The scene
+      // hides its stationary copy until the next turn, which is not a refill.
+      const filled = (mine && phase === "slipped") || (info?.filled ?? false);
       slot.tier = info?.tier ?? SLOTS[i]!.tier;
-      const seat = seatOf(i, slot.tier);
+      const seat = home.y;
       if (first) this.filled[i] = filled;
       if (filled && !this.filled[i]) {
         this.popped[i] = this.carried === i ? 9 : 0;
-        if (this.carried !== i) this.burst({ kind: "sparkle", at: new Vector3(SLOTS[i]!.x, seat, SLOTS[i]!.z), power: 0.6 });
+        if (this.carried !== i) this.burst({ kind: "sparkle", at: new Vector3().copy(home), power: 0.6 });
       }
       this.filled[i] = filled;
       this.popped[i] = Math.min(9, this.popped[i]! + dt);
       slot.squash = 0;
 
-      const mine = this.carried === i && !this.risky;
-      const half = PRESENT[slot.tier][1] / 2;
-      if (mine && phase === "slipped") return this.slip(slot, i, seat);
+      const half = home.r;
+      if (mine && phase === "slipped") return this.slip(slot, i);
       if (mine && phase === "dropping" && (state.holding || slot.held > 0.5)) {
         slot.held = 1;
         slot.shown = true;
@@ -516,47 +660,55 @@ export class Stage {
       if (mine && phase === "snatched") {
         const down = smooth(0.3, 0.62, progress);
         slot.held = 0;
-        slot.at.set(mix(this.from.x, SLOTS[i]!.x, down), mix(this.from.y, -1.2, down * down), mix(this.from.z, SLOTS[i]!.z, down));
+        slot.at.set(mix(this.from.x, home.x, down), mix(this.from.y, -1.2, down * down), mix(this.from.z, home.z, down));
         slot.turn.copy(REST_TURN[i]!).multiply(q.setFromAxisAngle(v.set(0, 0, 1), Math.sin(this.time * 22) * 0.12 * (1 - down)));
         slot.scale = 1;
         slot.shown = down < 0.99;
         return;
       }
       if (mine && this.carry === "present") {
-        const caught = phase === "grabbing" ? smooth(0.2, 0.45, progress) : first ? 1 : ease(slot.held, 1, 20, dt);
-        slot.held = Math.max(first ? 0 : slot.held, caught);
-        slot.at.set(SLOTS[i]!.x, seat, SLOTS[i]!.z).lerp(this.hold, slot.held);
-        // Rides level under his hat, then leans with him once he hugs it.
+        slot.held = phase === "grabbing" ? smooth(0.4, 0.66, progress) : 1;
+        slot.at.copy(home).lerp(this.hold, slot.held);
+        // The ball leans with the whole suspended assembly.
         q.copy(santa.lean).multiply(this.fromTurn.setFromAxisAngle(UP, FACING));
         slot.turn.copy(REST_TURN[i]!).slerp(q, slot.held);
         slot.scale = 1;
-        slot.squash = phase === "grabbing" ? 0.1 * Math.sin(clamp((progress - 0.1) / 0.5) * Math.PI) : 0;
         slot.shown = true;
         return;
       }
 
       const pop = this.popped[i]!;
       slot.held = 0;
+      const drop = this.rain?.drops[i];
+      if (drop) {
+        slot.at.copy(drop.at);
+        slot.turn.copy(this.rolls[i]!).multiply(REST_TURN[i]!);
+        slot.scale = 1;
+        slot.shown = filled && drop.state !== "waiting" && !this.curtain;
+        return;
+      }
       const wanted = filled ? 1 : 0;
-      slot.scale = first ? wanted : filled ? Math.max(0.01, pop < 0.6 ? easeOutBack(pop / 0.55, 2.4) : 1) : ease(slot.scale, 0, 12, dt);
-      const near = phase === "aiming" && filled
-        ? 1 - smooth(0.35, 0.8, Math.hypot(state.landingX - SLOTS[i]!.x, state.landingZ - SLOTS[i]!.z))
-        : 0;
-      // The one he would land on can hardly sit still.
-      const hop = Math.abs(Math.sin(this.time * 8)) * 0.13 * near;
-      slot.at.set(SLOTS[i]!.x, seat + hop + (filled && pop < 0.6 ? Math.sin(clamp(pop / 0.6) * Math.PI) * 0.8 : 0), SLOTS[i]!.z);
-      slot.squash = Math.sin(this.time * 16) * 0.05 * near;
+      slot.scale = first || filled ? wanted : ease(slot.scale, 0, 12, dt);
+      // A fresh ball drops in from the top of the machine and bounces into its hollow.
+      const high = this.layout.railY + 1 - seat;
+      const fall = filled && pop < REFILL ? bounceOut(pop / REFILL) : 1;
+      slot.at.set(home.x, seat + high * (1 - fall), home.z);
+      const push = this.contact.offsets[i]!;
+      slot.at.add(push);
       slot.turn.copy(REST_TURN[i]!);
+      if (fall < 1) slot.turn.premultiply(q.setFromAxisAngle(RIGHT, (1 - fall) * 5));
+      if (push.lengthSq() > 0) slot.turn.multiply(q.setFromAxisAngle(RIGHT, push.z / half));
       slot.shown = slot.scale > 0.03;
     });
   }
 
   /** Out of his arms, off the heap, and home in a couple of bounces. */
-  private slip(slot: SlotView, i: number, seat: number) {
+  private slip(slot: SlotView, i: number) {
     const { progress: p, from } = this;
-    const home = SLOTS[i]!;
+    const home = this.pile.seats[i]!;
+    const seat = home.y;
     const far = Math.hypot(from.x - home.x, from.z - home.z);
-    const floor = Math.max(seat, pileHeight(from.x, from.z) + 0.3);
+    const floor = Math.max(seat, this.surface(from.x, from.z) + 0.3);
     slot.held = 0;
     slot.scale = 1;
     slot.shown = true;
@@ -598,7 +750,7 @@ export class Stage {
       slot.held = 1;
       slot.squash = Math.sin(this.time * 31) * 0.06 * shiver;
       slot.scale = mix(1, 1.35, up) * (1 + 0.2 * shiver);
-      slot.shown = r < 0.38;
+      slot.shown = r < POP;
     }
   }
 
@@ -606,14 +758,13 @@ export class Stage {
     const { state, phase, toy, jackpot } = this;
     if (state.prize) toy.prize = state.prize;
     const showing = phase === "unwrapping" || (phase === "deciding" && toy.prize !== null);
-    // Opening takes a little over two seconds, however short the phase is.
-    if (showing) this.reveal = phase === "deciding" && this.since === 0 && toy.scale < 0.01 && !toy.opened && this.reveal === 0
-      ? 0.38
-      : Math.min(1, this.reveal + dt / 2.3);
+    // The game's clock opens it, so a slow computer sees the toy when the page names it.
+    if (phase === "unwrapping") this.reveal = clamp(Math.max(this.reveal, unwrapMotion(this.progress * (this.risky ? UPGRADE_MS : PHASE_MS.unwrapping))));
+    else if (showing) this.reveal = clamp(Math.max(POP, this.reveal + (dt * 1000) / UNWRAP_MOTION_MS));
     else this.reveal = 0;
 
-    if (showing && this.reveal >= 0.38) {
-      const born = clamp((this.reveal - 0.38) / 0.3);
+    if (showing && this.reveal > POP) {
+      const born = clamp((this.reveal - POP) / 0.3);
       this.spotlight(toy.at);
       if (!toy.opened) {
         toy.opened = true;
@@ -631,17 +782,32 @@ export class Stage {
       toy.scale = ease(toy.scale, 0, this.risky ? 5 : 7, dt);
     } else toy.scale = 0;
 
-    const opened = this.risky && phase === "unwrapping" && this.reveal > 0.38;
-    const offered = phase === "deciding" || phase === "risking" || (this.risky && phase !== "coal" && phase !== "slipped");
+    const opened = this.risky && phase === "unwrapping" && this.reveal >= POP;
+    // Show the failed lift before announcing its result. Stay at the actual
+    // release position instead of shrinking back towards the jackpot track.
+    if (this.risky && phase === "slipped") {
+      const t = this.progress;
+      const fall = clamp(t / 0.32);
+      const bounce = clamp((t - 0.32) / 0.32);
+      const bottom = Math.min(this.from.y, this.surface(this.from.x, this.from.z) + this.jackpotRadius);
+      jackpot.at.copy(this.from);
+      jackpot.at.y = mix(this.from.y, bottom, fall * fall)
+        + 0.34 * Math.sin(Math.PI * bounce) * (1 - bounce);
+      jackpot.turn.copy(this.fromTurn).multiply(q.setFromAxisAngle(RIGHT, 0.6 * smooth(0, 0.64, t)));
+      jackpot.held = 0;
+      jackpot.shown = 1 - smooth(0.75, 1, t);
+      jackpot.excite = 0;
+      return;
+    }
+    const offered = phase === "deciding" || phase === "risking" || (this.risky && phase !== "coal");
     jackpot.shown = ease(jackpot.shown, offered && !opened ? 1 : 0, offered ? 5 : 9, dt);
     jackpot.excite = ease(jackpot.excite, phase === "risking" ? 1 : phase === "deciding" ? 0.55 : 0.3, 4, dt);
     jackpot.open = ease(jackpot.open, phase === "deciding" ? 0.4 + 0.3 * Math.sin(this.time * 3) : 0, 6, dt);
-    if (phase === "deciding" || phase === "risking" || phase === "plunging") this.boxAt.set(state.jackpotX, 0, state.jackpotZ);
-    const bounce = Math.abs(Math.sin(this.time * 5.2)) * 0.16 * jackpot.excite;
-    const boxed = this.carry === "jackpot";
-    const caught = phase === "grabbing" ? smooth(0.2, 0.45, this.progress) : ease(jackpot.held, 1, 20, dt);
+    const bounce = Math.abs(Math.sin(this.time * 5.2)) * 0.16 * jackpot.excite * (1 - clamp(this.drop));
+    const boxed = this.carry === "jackpot" || (this.risky && phase === "dropping");
+    const caught = phase === "grabbing" ? smooth(0.4, 0.66, this.progress) : 1;
     jackpot.held = boxed ? Math.max(jackpot.held, caught) : ease(jackpot.held, 0, 8, dt);
-    if (this.risky && phase === "dropping" && state.holding && this.progress > 0.1) this.tumble(this.progress, jackpot.at, jackpot.turn, JACKPOT.h / 2);
+    if (this.risky && phase === "dropping" && this.progress > 0.1) this.tumble(this.progress, jackpot.at, jackpot.turn, this.jackpotRadius);
     else if (this.risky && phase === "unwrapping" && !opened) this.present(jackpot);
     else if (!opened) {
       const rise = easeOutBack(jackpot.shown, 1.1);
@@ -652,19 +818,6 @@ export class Stage {
         this.fromTurn.copy(jackpot.turn);
       }
     }
-
-    if (phase === "coal") {
-      if (this.since < 0.05) toy.opened = false;
-      if (this.since > 0.16 && !toy.opened) {
-        toy.opened = true;
-        this.soot = 1;
-        this.shake = 0.6;
-        this.squash.v -= 5;
-        const { at } = this.santa;
-        this.burst({ kind: "coal", at: at.clone().add(v.set(0, 3.2, 0.4)), power: 1 });
-        this.burst({ kind: "soot", at: at.clone().add(v.set(0, 2, 1)), power: 1 });
-      }
-    } else this.soot = ease(this.soot, 0, 1.4, dt);
   }
 
   /** An arm out of the heap itself: up, over, and under again with the loot. Then it waves. */
@@ -673,14 +826,14 @@ export class Stage {
     thief.shown = phase === "snatched" && this.carried >= 0;
     if (!thief.shown) return;
     const slot = this.slots[this.carried]!;
-    const { x, z } = SLOTS[this.carried]!;
+    const { x, z, r } = this.pile.seats[this.carried]!;
     thief.side = from.x > 0 ? -1 : 1;
-    thief.base.set(x + thief.side * 0.8, mound(x, z) - 0.2, z + 0.4);
+    thief.base.set(x + thief.side * 0.8, BED_Y - 0.5, z + 0.4);
     thief.grab = smooth(0.18, 0.28, p) * (1 - smooth(0.62, 0.66, p));
     if (p < 0.64) {
       thief.wave = 0;
       thief.hand.copy(thief.base).setY(thief.base.y - 1);
-      v.set(slot.at.x, slot.at.y + PRESENT[slot.tier][1] / 2 + 0.55 + 0.4 * (1 - thief.grab), slot.at.z);
+      v.set(slot.at.x, slot.at.y + r + 0.55 + 0.4 * (1 - thief.grab), slot.at.z);
       thief.hand.lerp(v, smooth(0, 0.18, p));
     } else {
       thief.wave = smooth(0.66, 0.76, p) * (1 - smooth(0.93, 1, p));
@@ -693,7 +846,7 @@ export class Stage {
   private moveElf(dt: number) {
     const { state, elf, santa, layout } = this;
     const { visible, windup, dir } = state.elf;
-    const live = visible && windup > 0 && (this.phase === "aiming" || this.phase === "attract");
+    const live = visible && windup > 0 && this.phase === "aiming";
     // He comes out to wind up, and keeps his side until the shove is over.
     if (live && elf.shown < 0.04 && elf.shove === 0) {
       elf.dir = dir;
@@ -737,7 +890,4 @@ export class Stage {
     if (elf.shown < 0.06) elf.at.copy(v);
     else elf.at.lerp(v, 1 - Math.exp(-6 * dt));
   }
-
-  /** Handy for the demo's pendulum and the tests. */
-  static readonly ROPE = ROPE;
 }

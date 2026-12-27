@@ -2,6 +2,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { NeutralToneMapping, PCFShadowMap, type PerspectiveCamera } from "three";
 import type { GameSceneProps } from "../../shared/contract";
+import { sceneStatus } from "./view";
 import { World } from "./world";
 
 // The picture still works without the extra polish, so a failed download is not an error.
@@ -27,8 +28,12 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
   const [world, setWorld] = useState<World | null>(null);
   useEffect(() => {
     const built = new World(gl, scene, quality);
+    sceneStatus.set({ built: 0.35 });
     setWorld(built);
-    return () => built.dispose();
+    return () => {
+      sceneStatus.set({ ready: false, built: 0 });
+      built.dispose();
+    };
   }, [gl, scene, quality]);
 
   // Slower machines trade sharpness for a steady picture.
@@ -47,6 +52,10 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
 
   useFrame((_, delta) => {
     if (!world) return;
+    if (world.santa.failed) {
+      if (!sceneStatus.get().failed) sceneStatus.set({ failed: true, ready: false });
+      return;
+    }
     keepUp(delta);
     // Totals cover the whole previous frame, including shadows and finishing passes.
     probe?.onFrame?.(world, gl.info.render);
@@ -55,7 +64,11 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
       gl.info.reset();
     }
     world.update(getState(), delta * (probe?.speed?.() ?? 1), camera);
-    gl.domElement.style.opacity = world.warming ? "0" : "1";
+    const ready = world.warming === 0;
+    gl.domElement.style.opacity = ready ? "1" : "0";
+    const built = world.santa.ready ? 1 - world.warming * 0.05 : 0.35 + 0.45 * world.santa.downloaded;
+    if (built !== sceneStatus.get().built || ready !== sceneStatus.get().ready)
+      sceneStatus.set({ ready, built });
   });
   return world && <primitive object={world.root} />;
 }
@@ -70,6 +83,7 @@ export function SceneCanvas({ getState, quality, probe }: GameSceneProps & { pro
       gl={{ antialias: !fine, powerPreference: "high-performance", stencil: false, toneMapping: NeutralToneMapping }}
       camera={{ position: [0, 8, 40], fov: 26 }}
       onCreated={({ gl }) => {
+        sceneStatus.set({ built: 0.2 });
         // Fades in once every shader is ready.
         Object.assign(gl.domElement.style, { opacity: "0", transition: "opacity 0.35s" });
       }}

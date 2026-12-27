@@ -1,4 +1,3 @@
-import type { Word } from "../../shared/contract";
 import { Loudness, defaults } from "./loudness";
 import { createFramer, STEP_MS } from "./loudness/frames";
 import { Matcher, type Signal } from "./matcher";
@@ -9,7 +8,7 @@ type Options = {
   calibration?: typeof defaults;
   delayMs?: number;
   saboteur?: boolean;
-  words?: { at: number; word: Word }[];
+  words?: { at: number; word: string }[];
 };
 
 // Optional hand labels stand in for the recognizer. Partition by actual audio

@@ -8,23 +8,15 @@ import {
   type SceneState,
   type YellEvent,
 } from "../../shared/contract";
+import { freshPile } from "../../shared/pile";
 import { evaluateLanding } from "../../shared/sim";
+import { LIFT_MS, CARD_FACE_MS, PHASE_MS, UPGRADE_MS } from "../../shared/timing";
+import type { Decision } from "../voice/words";
 import { RoundClock } from "./clock";
 import type { Outcome, SoloService, Turn } from "./service";
 
-const liftMs = 750;
-const carryMs = 1300;
-const duration: Partial<Record<Phase, number>> = {
-  plunging: 450,
-  grabbing: 300,
-  lifting: liftMs,
-  carrying: carryMs,
-  dropping: 700,
-  slipped: 800,
-  snatched: 1000,
-  coal: 1100,
-  unwrapping: 720,
-};
+const duration: Partial<Record<Phase, number>> = PHASE_MS;
+const { lifting: liftMs, carrying: carryMs } = PHASE_MS;
 
 /** A run owns presentation and the locally displayed score. Only the service
  * settles the logged drops. Network time can extend a plunge, never aiming. */
@@ -38,6 +30,9 @@ export class SoloRun {
   retry?: () => void;
   onChange?: () => void;
   filled?: boolean[];
+  /** How long a new run waits for its fresh filling to rain in. */
+  refillMs = 0;
+  private refilled = 0;
   private decideUntil = Infinity;
   private api: SoloService;
   private now: () => number;
@@ -50,10 +45,18 @@ export class SoloRun {
   private skipRequested = false;
   private slipAt = Infinity;
   private carry = 0;
+  private announced = false;
   private result?: Outcome;
+  /** Where the caught ball was. Its jackpot round plays for the same one. */
+  private slot: number | null = null;
   private upgrade: Prize | null = null;
 
-  constructor(api: SoloService, now = () => performance.now()) {
+  constructor(
+    api: SoloService,
+    now = () => performance.now(),
+    /** The filling in the machine. */
+    public pile?: number,
+  ) {
     this.api = api;
     this.now = now;
   }
@@ -90,13 +93,19 @@ export class SoloRun {
     return this.clock.state.mode === "risk";
   }
 
+  /** True once the card faces the player. Only then may the page name or price the prize. */
+  get opened() {
+    if (this.phase === "unwrapping") return this.now() - this.since >= CARD_FACE_MS;
+    return this.phase === "deciding";
+  }
+
   private get caught() {
     return this.risk ? !!this.upgrade : this.result?.status === "caught";
   }
 
   private get missed() {
     return this.risk
-      ? !this.upgrade && !evaluateLanding(this.clock.state).grip
+      ? !this.upgrade && evaluateLanding(this.clock.state).status === "miss"
       : this.result?.status === "miss";
   }
 
@@ -134,7 +143,11 @@ export class SoloRun {
     this.canes = 10;
     this.haul = 0;
     this.prizes = [];
-    this.next();
+    if (this.playedRun && this.refillMs) {
+      this.pile = freshPile();
+      this.refilled = this.now() + this.refillMs;
+      this.phaseTo("attract");
+    } else this.next();
   };
 
   private next() {
@@ -145,11 +158,13 @@ export class SoloRun {
       return;
     }
     void this.request(async () => {
-      this.turn = await this.api.startTurn();
-      const { snapshot, log, seed } = this.turn;
+      this.turn = await this.api.startTurn(this.pile ?? freshPile());
+      const { snapshot, log, seed, pile } = this.turn;
+      this.pile = pile;
       const phase = snapshot?.phase ?? "aiming";
       const elapsed = snapshot?.elapsedMs ?? 0;
       this.result = snapshot?.decision ?? undefined;
+      this.slot = snapshot?.decision?.slot ?? null;
       this.upgrade = null;
       this.carry = 0;
       if (snapshot) {
@@ -158,7 +173,9 @@ export class SoloRun {
         this.prizes = [...snapshot.prizes];
       }
       this.clock = new RoundClock(
-        { seed, mode: phase === "risking" ? "risk" : "solo" },
+        phase === "risking"
+          ? { seed, pile, mode: "risk", jackpotSlot: this.slot ?? undefined }
+          : { seed, pile, mode: "solo" },
         this.now() - elapsed,
         log,
       );
@@ -172,6 +189,12 @@ export class SoloRun {
     this.haul += prize.cents;
     this.prizes.push(prize);
   }
+
+  choose = (choice: Decision) => {
+    if (this.phase !== "deciding" || this.busy || this.retry || this.now() >= this.decideUntil) return;
+    if (choice === "keep") this.keep();
+    if (choice === "jackpot" && this.offer) this.feed();
+  };
 
   keep = () => {
     if (this.phase !== "deciding" || !this.prize) return;
@@ -193,7 +216,10 @@ export class SoloRun {
         return;
       }
       this.carry = 0;
-      this.clock = new RoundClock({ mode: "risk", seed }, this.now());
+      this.clock = new RoundClock(
+        { mode: "risk", seed, pile: this.pile, jackpotSlot: this.slot ?? undefined },
+        this.now(),
+      );
       this.phaseTo("risking");
     });
   };
@@ -218,14 +244,15 @@ export class SoloRun {
       } else {
         this.result = await this.api.finishSolo(this.turn!.id, log);
         if (this.result.status === "snatched") this.canes++;
-        if (this.result.status === "caught") this.decideUntil = this.now() + 120000;
+        if (this.result.status === "caught") {
+          this.slot = this.result.slot ?? evaluateLanding(this.clock.state).nearest;
+          this.decideUntil = this.now() + 120000;
+        }
       }
       if (this.risk ? !this.caught && !this.missed : this.result?.status === "slipped") {
-        // Only animate a slip *after* settlement. Sample one reproducible
-        // instant in flight without drawing from the service's prize RNG.
-        const { seed, tick } = this.clock.state;
-        const fraction = (Math.imul(seed ^ tick, 0x9e3779b1) >>> 0) / 2 ** 32;
-        this.slipAt = 150 + fraction * (liftMs + carryMs - 250);
+        const slip = this.risk ? evaluateLanding(this.clock.state).slipAt
+          : this.result?.status === "slipped" ? this.result.slipAt : null;
+        this.slipAt = (slip ?? LIFT_MS + 400) - LIFT_MS;
       }
     });
   }
@@ -241,8 +268,8 @@ export class SoloRun {
       }
       return;
     }
-    if (this.summary || this.retry) return;
-    const ms = this.risk && this.phase === "unwrapping" ? 1650 : duration[this.phase];
+    if (this.summary || this.retry || this.now() < this.refilled) return;
+    const ms = this.risk && this.phase === "unwrapping" ? UPGRADE_MS : duration[this.phase];
     const elapsed = this.now() - this.since;
     this.progress = ms ? Math.min(1, elapsed / ms) : 0;
     if (this.busy) return;
@@ -267,6 +294,10 @@ export class SoloRun {
         this.phaseTo("slipped");
         return;
       }
+    }
+    if (this.opened !== this.announced) {
+      this.announced = this.opened;
+      this.onChange?.();
     }
     if (ms && this.progress < 1) return;
     switch (this.phase) {
@@ -315,8 +346,10 @@ export class SoloRun {
   getState = (): SceneState => {
     const { state } = this.clock;
     const fields = this.clock.display();
-    const { slot } = evaluateLanding(state);
-    const targetSlot = state.grabbed && !this.summary ? slot : null;
+    const landing = evaluateLanding(state, this.filled);
+    const { slot } = landing;
+    const aimed = state.grabbed ? (this.result ? landing.nearest : slot) : null;
+    const targetSlot = this.summary || this.risk || this.missed ? null : (this.slot ?? aimed);
     const holding = (this.phase === "lifting" || this.phase === "carrying") && !this.missed;
     const removed =
       holding ||
@@ -350,15 +383,19 @@ export class SoloRun {
       fields.swingX *= 1 - t;
       fields.swingZ *= 1 - t;
     }
-    if (this.active && slot !== null && !slots[slot].filled) fields.grip = 0;
+    fields.grip = this.active && slot !== null && !slots[slot].filled ? 0 : landing.grip;
     return {
       ...fields,
+      pile: this.pile,
       phase: this.phase,
       progress: this.progress,
       holding,
       slots,
       targetSlot,
       prize: this.prize,
+      jackpotSlot: this.slot,
+      jackpotContact: this.risk && landing.status !== "miss",
+      slipAt: Number.isFinite(this.slipAt) ? this.slipAt + LIFT_MS : null,
     };
   };
 }

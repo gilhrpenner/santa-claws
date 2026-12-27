@@ -1,29 +1,46 @@
+import { Announcer } from "./Announcer";
+import { COUNTDOWN_MS, loadClip } from "../sound/announcer";
+import { PrizeSource } from "./PrizeSource";
 import { MuteButton, useGameSound } from "../sound";
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useEffectEvent, useRef, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
 import { cash } from "./money";
+import { useSceneStatus } from "./Backdrop";
 import { Playfield } from "./Playfield";
 import { Controls } from "./Controls";
+import type { useVoice } from "./useVoice";
+import { MicPrompt } from "./MicPrompt";
 import type { SoloRun } from "./solo";
 import { Feed } from "./Community";
-import type { Live } from "./convex";
+import type { Connection, Live } from "./convex";
+import { RARE_CENTS } from "../../shared/jackpot";
+import { SaveLatest } from "./SaveHaul";
+import { PotSign, useJackpot } from "./Jackpot";
 import "./game.css";
 
 type Props = {
+  /** Absent on the practice machine, which has no global jackpot. */
+  connection?: Connection;
   back: () => void;
   Scene?: ComponentType<GameSceneProps>;
   game: SoloRun;
   live?: Live;
-  micOff: boolean;
-  listening: boolean;
   practice: () => void;
+  /** Set while the announcer still has to introduce the first round. Ends the introduction. */
+  introduced?: () => void;
+  voice: ReturnType<typeof useVoice>;
 };
 
-export function SoloGame({ back, Scene, game, live, micOff, listening, practice }: Props) {
-  const [sceneFailed, setSceneFailed] = useState(false);
-  const dimensional = Scene && !sceneFailed;
+export function SoloGame({ connection, back, Scene, game, live, practice, introduced, voice }: Props) {
+  // Santa's turn waits for his machine, so nobody loses seconds to a loading screen.
+  const { ready } = useSceneStatus();
+  const waiting = !!Scene && !ready;
+  // Nor to the announcer. Without a turn the mic hears nothing either, so he can name the commands.
+  const intro = !!introduced;
+  const elapsed = useIntro(intro && !waiting, () => introduced?.());
 
   useEffect(() => {
+    if (waiting || intro) return;
     let frame: number;
     function play() {
       game.frame();
@@ -33,17 +50,29 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [game]);
+  }, [game, waiting, intro]);
 
   const { phase, getState, offer, summary, busy, retry } = game;
-  useGameSound(listening ? "voice" : "solo", () => ({
-    state: getState(),
-    turn: game.turnId,
-    seconds: game.seconds,
-    summary: game.summary,
-    miss: game.risk ? false : undefined,
-  }));
+  // No music under the announcer, nor for the moment before the first turn arrives.
+  const opened = useRef(!intro);
+  useGameSound("voice", () => {
+    if (game.turnId) opened.current = true;
+    if (intro || !opened.current) return;
+    return {
+      state: getState(),
+      turn: game.turnId,
+      seconds: game.seconds,
+      summary: game.summary,
+      miss: game.risk ? false : undefined,
+    };
+  });
   const { prize } = getState();
+  const jackpot = useJackpot(connection);
+  // A rare card won on a try always takes the pot, so the newest one we took is this one.
+  const pot =
+    game.risk && prize && prize.cents >= RARE_CENTS
+      ? jackpot?.rares.find((win) => win.mine && win.pot !== null)?.pot
+      : null;
   const message = {
     aiming: "",
     risking: "",
@@ -52,16 +81,19 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
     lifting: "",
     carrying: "",
     dropping: "",
-    unwrapping: game.risk && prize ? prize.name + " · " + cash(prize.cents) : "Unwrapping…",
-    slipped: !game.risk && getState().targetSlot === null ? "Missed!" : "Slipped!",
-    coal: "Coal!",
+    unwrapping:
+      game.risk && game.opened && prize
+        ? "Jackpot! " + prize.name.replace(/^Sample · /, "") + " · " + cash(prize.cents)
+        : game.opened ? "" : "Opening capsule…",
+    slipped: game.risk ? "" : getState().targetSlot === null ? "Missed!" : "Slipped!",
+    coal: "Jackpot missed!",
     snatched: "Snatched! Cane refunded",
     deciding: "",
     attract: "",
   }[phase];
 
   return (
-    <main className={"arcade" + (dimensional ? " dimensional" : "")} data-phase={phase}>
+    <main className={"arcade" + (Scene ? " dimensional" : "")} data-phase={phase}>
       <header className="scoreboard">
         <button type="button" onClick={back} aria-label="Back to start" className="back">
           ‹
@@ -99,16 +131,29 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
         </span>
         <MuteButton />
       </header>
-      <Playfield
-        Scene={dimensional ? Scene : undefined}
-        getState={getState}
-        failed={() => setSceneFailed(true)}
-      />
+      <Playfield Scene={Scene} getState={getState} heard={voice.feed} />
+      {intro && (
+        <>
+          <Announcer
+            read={() => {
+              const at = elapsed();
+              return at === null ? null : { clip: "intro", at };
+            }}
+          />
+          <button type="button" className="skip-intro" onClick={introduced}>
+            Skip
+          </button>
+        </>
+      )}
+      <PotSign jackpot={jackpot} hold={!game.opened && (game.inFlight || phase === "unwrapping")} />
       <div className="dock">
         <div role="status" className="notice">
           {message}
+          {pot && game.opened && (
+            <span className="pot-won">You won the global jackpot! Bonus +{cash(pot)}</span>
+          )}
         </div>
-        <Feed live={live} />
+        <Feed live={live} hold={!game.opened && (game.inFlight || phase === "unwrapping")} />
         {(game.active || game.inFlight) && (
           <Controls
             key={game.turnId}
@@ -116,15 +161,7 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
             locked={game.inFlight}
             skip={game.canSkip ? game.skip : undefined}
             getState={getState}
-            hint={
-              micOff
-                ? "Mic off · Use keys or touch"
-                : game.risk
-                  ? "One free try · Catch the glowing box!"
-                  : listening
-                    ? "Yell to steer · Grab to drop"
-                    : undefined
-            }
+            hint={game.risk ? "Jackpot · One chance to grab the capsule" : undefined}
           />
         )}
       </div>
@@ -145,11 +182,12 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
             <h2 id="summary">Your haul</h2>
             <strong>{cash(game.haul)}</strong>
             <p>
-              {game.prizes.length} {game.prizes.length === 1 ? "present" : "presents"} in the sack
+              {game.prizes.length} {game.prizes.length === 1 ? "card" : "cards"} collected
             </p>
             <button autoFocus onClick={game.start}>
               One more go
             </button>
+            {connection && <SaveLatest connection={connection} />}
           </section>
         </div>
       ) : (
@@ -157,7 +195,7 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
         prize && (
           <div className="veil">
             <section
-              className="reward"
+              className="reward card-choice"
               role="dialog"
               aria-labelledby="prize"
               onKeyDown={(e) => {
@@ -166,8 +204,8 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
                 if (e.key === "ArrowLeft") e.currentTarget.querySelector("button")?.focus();
               }}
             >
-              <span className="kicker">{live && !live.sample ? "You caught" : "Sample prize"}</span>
-              <h2 id="prize">{prize.name}</h2>
+              <PrizeSource prize={prize} sample={!live || live.sample} />
+              <h2 id="prize">{prize.name.replace(/^Sample · /, "")}</h2>
               <strong>{cash(prize.cents)}</strong>
               <button autoFocus disabled={busy} onClick={game.keep}>
                 Keep it
@@ -176,14 +214,27 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
                 <>
                   <div className="or">or</div>
                   <button className="feed" disabled={busy} onClick={game.feed}>
-                    Feed the claw
+                    Try for jackpot
                   </button>
                   <p>
                     8s to win {cash(offer.min)}–{cash(offer.max)}
+                    {jackpot && offer.min >= RARE_CENTS && (
+                      <>
+                        <br />
+                        <b>Plus the {cash(jackpot.pot)} global jackpot</b>
+                      </>
+                    )}
                     <br />
-                    Miss and get coal
+                    Miss and lose this card
                   </p>
                 </>
+              )}
+              {voice.ready ? (
+                <p>Say or tap {offer ? "your choice" : "“Keep it”"}</p>
+              ) : (
+                <div>
+                  <MicPrompt voice={voice} onStart={() => voice.start(false)} />
+                </div>
               )}
             </section>
           </div>
@@ -191,4 +242,32 @@ export function SoloGame({ back, Scene, game, live, micOff, listening, practice 
       )}
     </main>
   );
+}
+
+/** Enough for the recording to arrive on a slow connection. The countdown never needs it. */
+const VOICE_WAIT_MS = 1200;
+
+/** Runs the introduction's clock once `on`. Returns how far it is, or null before it starts. */
+function useIntro(on: boolean, finish: () => void) {
+  const start = useRef<number>(undefined);
+  const done = useEffectEvent(finish);
+  useEffect(() => {
+    if (!on) return;
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout>;
+    function begin() {
+      if (ended || start.current !== undefined) return;
+      clearTimeout(timer);
+      start.current = performance.now();
+      timer = setTimeout(() => done(), COUNTDOWN_MS);
+    }
+    timer = setTimeout(begin, VOICE_WAIT_MS);
+    void loadClip("intro").then(begin);
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+      start.current = undefined;
+    };
+  }, [on]);
+  return () => (start.current === undefined ? null : performance.now() - start.current);
 }

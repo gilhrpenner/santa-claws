@@ -1,0 +1,86 @@
+.announcer {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+  text-align: center;
+  color: #fff9e9;
+  font: 400 clamp(26px, 7vmin, 46px) / 1.15 "Lilita One", sans-serif;
+  -webkit-text-stroke: 0.17em #0c1536;
+  paint-order: stroke fill;
+
+  & strong {
+    display: block;
+    font-size: clamp(52px, 17vmin, 130px);
+    font-weight: 400;
+    color: #ffcf4b;
+    text-wrap: balance;
+  }
+  & .announcer-digit {
+    font-size: clamp(130px, 42vmin, 300px);
+    line-height: 1;
+  }
+  & .announcer-brief {
+    margin: 0;
+
+    & span {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.1em 0.45em;
+      margin-block: 0.15em;
+      font-size: 1.25em;
+      text-transform: uppercase;
+    }
+    & b {
+      font-weight: 400;
+    }
+    & b[data-said] {
+      color: #ffcf4b;
+    }
+  }
+}
+.announcer-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.arcade .skip-intro {
+  position: absolute;
+  z-index: 3;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
+  min-height: 44px;
+  font-size: 20px;
+}
+
+/* Above the ticker. */
+.arcade.dimensional .skip-intro {
+  bottom: 72px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .announcer strong {
+    animation: announce 0.32s cubic-bezier(0.18, 0.88, 0.19, 1.35);
+  }
+  .announcer b[data-said] {
+    animation: said 0.28s cubic-bezier(0.18, 0.88, 0.19, 1.5);
+  }
+}
+@keyframes announce {
+  from {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+@keyframes said {
+  from {
+    scale: 1.18;
+  }
+}

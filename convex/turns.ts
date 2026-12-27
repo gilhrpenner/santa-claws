@@ -1,13 +1,15 @@
 import { slotTiers } from "../shared/machine";
 import { v, type Infer } from "convex/values";
-import { TICKS_PER_SECOND, type Input, type Tier } from "../shared/contract";
-import { evaluateLanding, replay, rollCatch } from "../shared/sim";
+import { TICKS_PER_SECOND, type Input, type Prize, type Tier } from "../shared/contract";
+import { isPileSeed } from "../shared/pile";
+import { evaluateAttempt, evaluateLanding, replay } from "../shared/sim";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
+import { record } from "./jackpot";
 import { checkPlayerSecret, credentials, touch } from "./players";
 import { playing, settle } from "./runs";
-import { pick, pile, pool, take, unwrap } from "./slots";
+import { pick, pile, pool, redraw, take, unwrap } from "./slots";
 import { caught, input, outcome, toy } from "./values";
 
 const turnArgs = { ...credentials, turnId: v.id("turns") };
@@ -59,12 +61,27 @@ function simulate(turn: Doc<"turns">, log: Input[]) {
     tick = event.tick;
     seq = event.seq;
   }
-  const state = replay(risk ? { seed: turn.riskSeed!, mode: "risk" } : { seed: turn.seed }, log);
+  const jackpotSlot = turn.result?.status === "caught" ? turn.result.slot : undefined;
+  const round = risk
+    ? ({ seed: turn.riskSeed!, mode: "risk", jackpotSlot } as const)
+    : { seed: turn.seed };
+  const state = replay({ ...round, pile: turn.pile }, log);
   if (tick >= state.tick) throw new Error("Input after grab");
   if (state.tick * 1000 > (Date.now() - turn.startsAt + 500) * TICKS_PER_SECOND) {
     throw new Error("Turn ran too fast");
   }
   return state;
+}
+
+/** The only way a solo turn ends. The jackpot commits with the haul or not at all. */
+async function finish(
+  ctx: MutationCtx,
+  turn: Doc<"turns">,
+  reward: Prize | null,
+  refund = false,
+) {
+  await settle(ctx, turn, reward, refund);
+  await record(ctx, turn, reward);
 }
 
 async function expire(ctx: MutationCtx, turn: Doc<"turns">) {
@@ -73,7 +90,7 @@ async function expire(ctx: MutationCtx, turn: Doc<"turns">) {
   if (turn.status === "aiming") {
     await ctx.db.patch("turns", turn._id, { result: { status: "miss" } });
   }
-  await settle(ctx, turn, pending && turn.result?.status === "caught" ? turn.result.prize : null);
+  await finish(ctx, turn, pending && turn.result?.status === "caught" ? turn.result.prize : null);
   return true;
 }
 
@@ -90,6 +107,7 @@ export const timeout = internalMutation({
 const snapshot = v.object({
   id: v.id("turns"),
   seed: v.number(),
+  pile: v.optional(v.number()),
   restockMs: v.array(v.number()),
   canes: v.number(),
   haul: v.number(),
@@ -100,10 +118,12 @@ const snapshot = v.object({
 });
 
 export const startTurn = mutation({
-  args: credentials,
+  // The filling in front of the player. All of them are fair, so any seed will do.
+  args: { ...credentials, pile: v.optional(v.number()) },
   returns: snapshot,
-  handler: async (ctx, { playerKey }): Promise<Infer<typeof snapshot>> => {
+  handler: async (ctx, { playerKey, pile: filling }): Promise<Infer<typeof snapshot>> => {
     const player = await checkPlayerSecret(ctx, playerKey);
+    if (filling !== undefined && !isPileSeed(filling)) throw new Error("Invalid pile");
     const slots = await pile(ctx, "public");
     if (slots.length !== slotTiers.length) throw new Error("No pile published");
     await touch(ctx, player);
@@ -115,12 +135,15 @@ export const startTurn = mutation({
     }
     const now = Date.now();
     if (!turn) {
+      // A new game, not just the next cane.
+      if (run.canes === 10) await redraw(ctx, "public");
       const endsAt = now + 20_000;
       const turnId = await ctx.db.insert("turns", {
         machine: "public",
         pilot: player._id,
         runId: run._id,
         seed: seed(),
+        pile: filling,
         startsAt: now,
         endsAt,
         status: "aiming",
@@ -135,6 +158,7 @@ export const startTurn = mutation({
     return {
       id: turn._id,
       seed: turn.riskSeed ?? turn.seed,
+      pile: turn.pile,
       restockMs: slots.map((s) => Math.max(0, (s.restockAt ?? now) - now)),
       canes: run.canes,
       haul: run.haul,
@@ -155,19 +179,14 @@ export const finishSolo = mutation({
     if (turn.status !== "aiming") throw new Error("Not aiming");
     if (await expire(ctx, turn)) return { status: "miss" };
     const state = simulate(turn, args.log);
-    const { slot: index } = evaluateLanding(state);
-    const slot =
-      index === null
-        ? null
-        : await ctx.db
-            .query("slots")
-            .withIndex("by_machine_index", (q) => q.eq("machine", turn.machine).eq("index", index))
-            .unique();
+    const slots = await pile(ctx, turn.machine);
+    const { slot: index, slipAt } = evaluateAttempt(state, slots.map((s) => !!s.prizeId));
+    const slot = index === null ? null : slots[index];
     let result: Infer<typeof outcome>;
     if (index === null) result = { status: "miss" };
     else if (!slot?.prizeId || slot.generation !== turn.generations[index])
       result = { status: "snatched" };
-    else if (!rollCatch(state, Math.random())) result = { status: "slipped" };
+    else if (slipAt !== null) result = { status: "slipped", slipAt };
     else {
       const item = await ctx.db.get("prizes", slot.prizeId);
       if (item?.status !== (slot.sample ? "sample" : "approved")) {
@@ -178,7 +197,7 @@ export const finishSolo = mutation({
         const offer = upgrades.length
           ? { min: upgrades[0].cents, max: upgrades[upgrades.length - 1].cents }
           : null;
-        result = { status: "caught", prize, offer };
+        result = { status: "caught", prize, slot: index, offer };
         const startsAt = Date.now();
         const endsAt = startsAt + decisionMs;
         await ctx.db.patch("turns", turn._id, {
@@ -200,7 +219,7 @@ export const finishSolo = mutation({
       if (result.status === "caught") return result;
     }
     await ctx.db.patch("turns", turn._id, { result });
-    await settle(ctx, turn, null, result.status === "snatched");
+    await finish(ctx, turn, null, result.status === "snatched");
     return result;
   },
 });
@@ -212,7 +231,7 @@ export const keep = mutation({
     const { turn } = await owned(ctx, args);
     if (turn.result?.status !== "caught" || turn.riskSeed !== undefined)
       throw new Error("Cannot keep");
-    if (turn.status === "deciding") await settle(ctx, turn, turn.result.prize);
+    if (turn.status === "deciding") await finish(ctx, turn, turn.result.prize);
   },
 });
 
@@ -243,8 +262,8 @@ export const finishRisk = mutation({
     if (turn.status === "done") return turn.reward ?? null;
     if (turn.status !== "risking") throw new Error("No risk");
     if (await expire(ctx, turn)) return null;
-    const reward = rollCatch(simulate(turn, args.log), Math.random()) ? turn.upgrade : null;
-    await settle(ctx, turn, reward);
+    const reward = evaluateLanding(simulate(turn, args.log)).status === "caught" ? turn.upgrade : null;
+    await finish(ctx, turn, reward);
     return reward;
   },
 });

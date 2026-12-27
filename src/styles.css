@@ -230,6 +230,10 @@ footer {
 .community li { text-align: left; margin: 0.35em 1em 0 0; }
 .community b { float: right; color: #b72739; }
 .community p { margin: 0.5em 0; overflow-wrap: anywhere; }
+.save-haul { display: grid; justify-items: center; margin-top: 1em; }
+.save-haul fieldset { min-width: 0; padding: 0; border: 0; text-align: left; }
+.save-haul label { display: block; min-height: 44px; align-content: center; overflow-wrap: anywhere; }
+.save-haul input { margin-right: 0.5em; }
 
 .machine .scream-start {
   background: #e73d43;

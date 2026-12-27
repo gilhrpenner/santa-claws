@@ -13,6 +13,7 @@ import {
   TorusGeometry,
   type BufferGeometry,
 } from "three";
+import { BED_Y } from "../../../shared/heap";
 import { box, freeGeometry, Glue, group, solid } from "../kit/build";
 import { Bulbs, type Bulb } from "../kit/bulbs";
 import { advance, letterGeometry } from "../kit/letters";
@@ -23,7 +24,7 @@ import { fillet, slab } from "../kit/slab";
 import { GROUND, GUARD, INNER_X, INNER_Z, PIT, type Layout, type Stage } from "../stage";
 import type { Part } from "../world";
 
-const RED = "#cf0f1f";
+const RED = "#a60e22";
 const SILVER = "#dfe5ef";
 const GOLD = "#ffc24a";
 const CREAM = "#fff0d2";
@@ -169,7 +170,7 @@ export class Cabinet implements Part {
       .add(box(3.9, 0.62, 0.7, 0.12), SILVER, { p: [DOOR.x, y0 + 0.27, 4.55] });
     this.root.add(body.mesh(silver, "none"));
 
-    const belt = slab(WIDE + 0.2, DEEP + 0.2, 0.62, fillet([[0.6, -0.62], [0, -0.62], [0, 0], [0.12, 0.04], [0.72, 0.04]], 0.13, 5), { cap: false, color: RED });
+    const belt = slab(WIDE + 0.2, DEEP + 0.2, 0.62, fillet([[0.6, -0.62], [0, -0.62], [0, 0], [0.12, BED_Y], [0.72, BED_Y]], 0.13, 5), { cap: false, color: RED });
     this.root.add(solid(belt, plastic, "none"));
     const feet = new Glue();
     for (const x of [-5.6, 5.6]) for (const z of [-4, 4.2]) feet.add(new CylinderGeometry(0.5, 0.6, 0.5, 20), "#20202c", { p: [x, GROUND + 0.05, z] });
@@ -191,7 +192,7 @@ export class Cabinet implements Part {
     this.root.add(feet.mesh(this.studio.coldClay, "none"), ring);
   }
 
-  /** The steel tray round the chute, its shaft, and the clear guard that holds back the heap. */
+  /** The steel tray, the prize shaft and its open chimney. */
   private deck() {
     const { studio } = this;
     const metal = studio.make({ rough: 0.3, metal: 0.75, depth: 0, env: 0.9 });
@@ -238,23 +239,94 @@ export class Cabinet implements Part {
       hints.add(starShape(s, 0.05), "#fff", { p: [x, 0.13, z], r: [-Math.PI / 2, 0, 0.3] });
     this.root.add(hints.mesh(studio.gold, "receive"));
 
-    // Thick clear acrylic: bright edges, almost nothing in between.
-    const pane = studio.glass(null, 0.9, true);
-    const high = GUARD.height;
-    const side = new Mesh(new PlaneGeometry(z1 - GUARD.z, high), pane);
-    side.rotation.y = -Math.PI / 2;
-    side.position.set(GUARD.x, high / 2, (z1 + GUARD.z) / 2);
-    const back = new Mesh(new PlaneGeometry(GUARD.x - x0, high), pane);
-    back.position.set((GUARD.x + x0) / 2, high / 2, GUARD.z);
-    side.renderOrder = back.renderOrder = 3;
-    const rims = new Glue()
-      .add(box(0.05, 0.05, z1 - GUARD.z, 0.02, 1), "#dff4ff", { p: [GUARD.x, high, (z1 + GUARD.z) / 2] })
-      .add(box(GUARD.x - x0, 0.05, 0.05, 0.02, 1), "#dff4ff", { p: [(GUARD.x + x0) / 2, high, GUARD.z] })
-      .add(box(0.06, high, 0.06, 0.02, 1), "#dff4ff", { p: [GUARD.x, high / 2, GUARD.z] });
-    const edge = studio.own(new MeshBasicMaterial({ color: "#bfe4ff", transparent: true, opacity: 0.62 }));
-    const rim = new Mesh(rims.geometry(), edge);
-    rim.renderOrder = 4;
-    this.root.add(side, back, rim);
+    this.chimney(cx, cz, w, d);
+  }
+
+  /** Staggered courses around the real opening. The raised crown sits on the
+   * chute side of the guard, leaving the neighbouring balls room to roll. */
+  private chimney(cx: number, cz: number, w: number, d: number) {
+    const masonry = new Glue();
+    const snow = new Glue();
+    const rand = seeded(2412);
+    const clay = ["#a82825", "#c03627", "#9a2027", "#b93223", "#d7472a"];
+    const wall = 0.19;
+    const rows = 6;
+    const step = (GUARD.height - 0.1) / rows;
+    const crown = GUARD.height;
+    const width = w + 0.18;
+    const depth = d + 0.18;
+    // Soot-black firebox, open all the way down to the ramp. Keep it out of
+    // the cabinet lights so the mouth reads clearly even under bloom.
+    const lining = new Glue();
+    const innerW = width - 2 * wall - 0.055, innerD = depth - 2 * wall - 0.055;
+    const high = crown + 0.18;
+    for (const side of [-1, 1]) {
+      lining.add(new PlaneGeometry(innerW, high, 1, 10), "#fff", {
+        p: [cx, high / 2, cz + side * innerD / 2], r: [0, side === 1 ? Math.PI : 0, 0],
+      });
+      lining.add(new PlaneGeometry(innerD, high, 1, 10), "#fff", {
+        p: [cx + side * innerW / 2, high / 2, cz], r: [0, -side * Math.PI / 2, 0],
+      });
+    }
+    const flue = lining.geometry();
+    const tint = flue.getAttribute("color");
+    const top = new Color("#562128"), deep = new Color("#09081a");
+    const shade = new Color();
+    for (let i = 0; i < tint.count; i++) {
+      shade.copy(deep).lerp(top, (flue.getAttribute("position").getY(i) / high) ** 4);
+      tint.setXYZ(i, shade.r, shade.g, shade.b);
+    }
+    this.root.add(new Mesh(flue, this.studio.own(new MeshBasicMaterial({ vertexColors: true }))));
+    const ring = (extra: number, height: number, bevel: number) =>
+      press(frame(width + extra, depth + extra, 0.12, [width - 2 * wall, depth - 2 * wall, 0.12]), height, bevel, 2)
+        .rotateX(-Math.PI / 2);
+    masonry.add(ring(-0.04, crown - 0.1, 0.01), "#e7c6a1", { p: [cx, 0.08, cz] });
+    for (let row = 0; row < rows; row++) {
+      const y = 0.1 + (row + 0.5) * step;
+      for (const across of [true, false]) {
+        const full = across === (row % 2 === 0);
+        const length = (across ? width : depth) - (full ? 0 : 2 * wall);
+        const count = full ? 4 : 3;
+        const brick = box(length / count - 0.038, step - 0.037, wall, 0.04, 1);
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < count; i++) {
+            const along = length * ((i + 0.5) / count - 0.5);
+            const out = side * ((across ? depth : width) - wall) / 2;
+            masonry.add(brick, clay[Math.floor(rand() * clay.length)]!, {
+              p: across ? [cx + along, y, cz + out] : [cx + out, y, cz + along],
+              r: [0, across ? 0 : Math.PI / 2, 0],
+            });
+          }
+        }
+      }
+    }
+    // The coping is level with the middle of the upper balls next to it, so it barely overhangs.
+    masonry.add(ring(-0.04, 0.17, 0.035), "#92212a", { p: [cx, crown, cz] });
+    snow.add(ring(-0.04, 0.095, 0.07), SNOW, { p: [cx, crown + 0.23, cz] });
+    const puff = new SphereGeometry(1, 12, 8);
+    for (const across of [true, false]) {
+      for (let i = 0; i < 9; i++) {
+        const along = (i - 4) * 0.36;
+        const drop = 0.09 + rand() ** 3 * 0.21;
+        snow.add(puff, SNOW, {
+          p: across ? [cx + along, crown + 0.24, cz + depth / 2] : [cx - width / 2, crown + 0.24, cz + along],
+          s: across ? [0.24, drop, 0.115] : [0.115, drop, 0.24],
+        });
+      }
+    }
+    // A little sprig of holly pinned to the front of the coping.
+    const x = cx - 0.64, z = cz + depth / 2 + 0.14;
+    for (const side of [-1, 1]) {
+      for (const up of [-1, 1]) {
+        masonry.add(puff, up < 0 ? "#12603b" : "#178951", {
+          p: [x + side * 0.27, crown + up * 0.11, z],
+          r: [0, 0, side * up * 0.5], s: [0.32, 0.115, 0.085],
+        });
+      }
+    }
+    for (const offset of [-1, 0, 1])
+      masonry.add(puff, "#ed2138", { p: [x + offset * 0.125, crown + (offset ? 0.065 : -0.085), z + 0.1], s: 0.125 });
+    this.root.add(masonry.mesh(this.studio.clay), snow.mesh(this.studio.fluff));
   }
 
   /** The chunky red frame, and a flap that swings when something falls out. */
@@ -434,14 +506,12 @@ export class Cabinet implements Part {
     const width = [...words].reduce((sum, letter) => sum + advance(letter) * em, 0);
     let x = -width / 2;
     const side = this.studio.make({ color: "#e8a02c", rough: 0.4, coat: 0.5, painted: false, cold: true, lamps: "front", depth: 0 });
-    [...words].forEach((letter, i) => {
+    [...words].forEach((letter) => {
       const step = advance(letter) * em;
       if (letter !== " ") {
         const mesh = new Mesh(letterGeometry(letter, 0.1, 0.05, this.fine ? 7 : 4), [this.letterFace, side]);
         mesh.scale.setScalar(em);
-        // Each hand-placed a little off true.
-        mesh.position.set(x + step / 2, 1.02 + (i % 2 ? 0.04 : -0.03), z);
-        mesh.rotation.z = i % 2 ? 0.035 : -0.035;
+        mesh.position.set(x + step / 2, 1.02, z);
         this.top.add(mesh);
       }
       x += step;
@@ -451,7 +521,7 @@ export class Cabinet implements Part {
   private fairyLights() {
     const swags: Bulb[] = [];
     const wire = new Glue();
-    const colors = ["#ff5148", "#ffc34d", "#57d98a", "#6fb7ff", "#ff8fd0"];
+    const colors = ["#ffcc7b", "#fff2bc", "#ffa962", "#ffe6ac"];
     let n = 0;
     const string = (x0: number, z0: number, x1: number, z1: number, loops: number) => {
       const steps = loops * 8;

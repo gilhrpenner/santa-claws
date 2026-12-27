@@ -1,6 +1,6 @@
 import { RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v, type Infer } from "convex/values";
-import { COUNTDOWN_MS, TURN_MS } from "../shared/room";
+import { firstStart, RACE_COUNTDOWN_MS, RACE_MS, RACE_SETTLE_MS } from "../shared/race";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -11,14 +11,14 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { checkPlayerSecret, credentials } from "./players";
-import { resetLimits } from "./roomInputs";
 import { snapshot } from "./roomValues";
-import { pile, stock } from "./slots";
+import { pile, redraw, stock } from "./slots";
 
 type Room = Doc<"rooms">;
 type Seat = Room["seats"][number];
 const awayMs = 25_000;
 const idleMs = 10 * 60_000;
+const refill = () => Math.floor(Math.random() * 2 ** 32);
 const roomArgs = { ...credentials, roomId: v.id("rooms") };
 const limits = new RateLimiter(components.rateLimiter, {
   createRoom: { kind: "token bucket", rate: 4, period: 60_000, capacity: 5 },
@@ -86,8 +86,7 @@ export const create = mutation({
         host: 0,
         seats: [newSeat(player, 0)],
         status: "lobby",
-        index: 0,
-        schedule: [],
+        pile: refill(),
         activeAt: Date.now(),
       });
       await stock(ctx, roomId, slot.sample);
@@ -137,14 +136,14 @@ export const live = query({
     const entry = await member(ctx, args);
     if (!entry) return null;
     const { room, seat } = entry;
-    const turn = room.turnId && (await ctx.db.get("turns", room.turnId));
+    const race = room.raceId && (await ctx.db.get("races", room.raceId));
+    const mine = race && race.players.find((p) => p.player === seat.player);
     return {
       code: room.code,
       status: room.status,
       host: room.host,
       me: seat.seat,
-      index: room.index,
-      total: room.schedule.length,
+      pile: room.pile,
       seats: room.seats.map(({ seat, nickname, ready, away, left, score }) => ({
         seat,
         nickname,
@@ -153,18 +152,27 @@ export const live = query({
         left,
         score,
       })),
-      turn: turn
-        ? {
-            id: turn._id,
-            startsAt: turn.startsAt,
-            seed: turn.seed,
-            order: turn.order!,
-            filled: (await pile(ctx, room._id)).map((s) => !!s.prizeId),
-            outcome: turn.roomResult?.status ?? null,
-            tick: turn.roomResult?.tick ?? null,
-            result: turn.revealed ? turn.roomResult! : null,
-          }
-        : null,
+      race:
+        race && mine
+          ? {
+              id: race._id,
+              pile: race.pile,
+              startsAt: race.startsAt,
+              endsAt: race.endsAt,
+              finishesAt: race.finishesAt,
+              slots: (await pile(ctx, room._id)).map((s) => ({
+                filled: !!s.prizeId,
+                generation: s.generation,
+              })),
+              // Which balls, never what is in them, until the results.
+              players: race.players.map(({ seat, prizes }) => ({
+                seat,
+                collected: prizes.map((p) => p.slot),
+              })),
+              mine: { attempt: mine.attempt, start: mine.start, last: mine.last },
+              results: race.results ?? null,
+            }
+          : null,
     };
   },
 });
@@ -200,47 +208,6 @@ export const ready = mutation({
   },
 });
 
-async function advance(ctx: MutationCtx, room: Room, index: number) {
-  // A disconnected pilot still gets their current drop. Skip future absent
-  // pilots in the original rotation without changing anyone else's seat.
-  while (index < room.schedule.length) {
-    const pilot = room.seats.find((s) => s.seat === room.schedule[index])!;
-    if (!pilot.left && Date.now() - pilot.seen < awayMs) {
-      const order = [pilot, ...room.seats.filter((s) => s !== pilot)];
-      const startsAt = Date.now() + COUNTDOWN_MS;
-      const endsAt = startsAt + TURN_MS;
-      const turnId = await ctx.db.insert("turns", {
-        roomId: room._id,
-        machine: room._id,
-        pilot: pilot.player,
-        members: order.map((s) => (s.left ? null : s.player)),
-        order: order.map((s) => s.seat),
-        startsAt,
-        endsAt,
-        status: "aiming",
-        seed: Math.floor(Math.random() * 2 ** 32),
-        generations: (await pile(ctx, room._id)).map((s) => s.generation),
-      });
-      await ctx.scheduler.runAt(endsAt, internal.roomInputs.timeout, { turnId });
-      await ctx.db.patch("rooms", room._id, {
-        status: "playing",
-        schedule: room.schedule,
-        seats: room.seats,
-        turnId,
-        index,
-        activeAt: Date.now(),
-      });
-      return;
-    }
-    index++;
-  }
-  await ctx.db.patch("rooms", room._id, {
-    status: "finished",
-    turnId: undefined,
-    activeAt: Date.now(),
-  });
-}
-
 export const start = mutation({
   args: roomArgs,
   returns: v.null(),
@@ -251,9 +218,33 @@ export const start = mutation({
     room.seats = room.seats.filter((s) => !s.left && Date.now() - s.seen < awayMs);
     if (room.seats.length < 2 || room.seats.some((s) => !s.ready))
       throw new ConvexError("Everyone needs to be ready.");
-    const lap = room.seats.map((s) => s.seat);
-    room.schedule = lap.length === 2 ? [...lap, ...lap] : lap;
-    await advance(ctx, room, 0);
+    await redraw(ctx, room._id);
+    const opening = firstStart(room.pile);
+    const startsAt = Date.now() + RACE_COUNTDOWN_MS;
+    const endsAt = startsAt + RACE_MS;
+    const finishesAt = endsAt + RACE_SETTLE_MS;
+    const raceId = await ctx.db.insert("races", {
+      roomId: room._id,
+      pile: room.pile,
+      startsAt,
+      endsAt,
+      finishesAt,
+      players: room.seats.map(({ seat, player }) => ({
+        seat,
+        player,
+        attempt: 0,
+        start: opening,
+        last: null,
+        prizes: [],
+      })),
+    });
+    await ctx.scheduler.runAt(finishesAt, internal.races.finish, { raceId });
+    await ctx.db.patch("rooms", room._id, {
+      status: "playing",
+      seats: room.seats,
+      raceId,
+      activeAt: Date.now(),
+    });
   },
 });
 
@@ -265,50 +256,19 @@ export const rematch = mutation({
     if (seat.seat !== room.host || room.status !== "finished")
       throw new ConvexError("Wait for the host.");
     const seats = room.seats.filter((s) => !s.left).map((s) => ({ ...s, score: 0, ready: false }));
+    if (room.raceId) await ctx.db.delete("races", room.raceId);
     await ctx.db.patch("rooms", room._id, {
       status: "lobby",
-      schedule: [],
       seats,
-      index: 0,
+      raceId: undefined,
+      pile: refill(),
       activeAt: Date.now(),
     });
   },
 });
 
-export const next = internalMutation({
-  args: { roomId: v.id("rooms"), turnId: v.id("turns") },
-  returns: v.null(),
-  handler: async (ctx, { roomId, turnId }) => {
-    const room = await ctx.db.get("rooms", roomId);
-    if (room?.turnId !== turnId || !(await ctx.db.get("turns", turnId))?.revealed) return;
-    await advance(ctx, room, room.index + 1);
-    await ctx.scheduler.runAfter(5000, internal.rooms.discard, { turnId });
-  },
-});
-
-// Only the current turn is needed for reconnect. Reclaim completed logs in
-// batches so even a room playing unlimited rematches has bounded storage.
-export const discard = internalMutation({
-  args: { turnId: v.id("turns") },
-  returns: v.null(),
-  handler: async (ctx, { turnId }) => {
-    const rows = await ctx.db
-      .query("inputs")
-      .withIndex("by_turn_bucket", (q) => q.eq("turn", turnId))
-      .take(250);
-    await Promise.all(rows.map((row) => ctx.db.delete("inputs", row._id)));
-    if (rows.length === 250) await ctx.scheduler.runAfter(0, internal.rooms.discard, { turnId });
-    else {
-      const turn = await ctx.db.get("turns", turnId);
-      if (!turn?.roomId) return;
-      await resetLimits(ctx, turn);
-      await ctx.db.delete("turns", turnId);
-    }
-  },
-});
-
 async function close(ctx: MutationCtx, room: Room) {
-  if (room.turnId) await ctx.scheduler.runAfter(0, internal.rooms.discard, { turnId: room.turnId });
+  if (room.raceId) await ctx.db.delete("races", room.raceId);
   await Promise.all((await pile(ctx, room._id)).map((slot) => ctx.db.delete("slots", slot._id)));
   await ctx.db.delete("rooms", room._id);
 }
@@ -322,13 +282,11 @@ export const leave = mutation({
     const { room, seat } = entry;
     seat.left = true;
     seat.away = true;
-    if (room.turnId) {
-      const turn = await ctx.db.get("turns", room.turnId);
-      if (turn?.members)
-        await ctx.db.patch("turns", turn._id, {
-          members: turn.members.map((id) => (id === seat.player ? null : id)),
-        });
-    }
+    const race = room.raceId && (await ctx.db.get("races", room.raceId));
+    if (race)
+      await ctx.db.patch("races", race._id, {
+        players: race.players.map((p) => (p.player === seat.player ? { ...p, player: null } : p)),
+      });
     if (room.seats.every((s) => s.left)) return close(ctx, room);
     const seats = room.status === "lobby" ? room.seats.filter((s) => !s.left) : room.seats;
     await ctx.db.patch("rooms", room._id, {

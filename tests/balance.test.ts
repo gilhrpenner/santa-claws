@@ -1,8 +1,13 @@
 import { expect, test } from "vitest";
-import { replay, rollCatch, step, runToTick, initialState, evaluateLanding } from "../shared/sim";
+import { replay, step, runToTick, initialState, evaluateLanding } from "../shared/sim";
 import { SLOTS } from "../shared/contract";
 import { aim } from "./aim";
+import { pileFor } from "../shared/pile";
 import { createSampleService } from "../src/game/service";
+
+/** Players meet a different filling each time, so every rate is taken over many of them. */
+const FILLINGS = 60;
+const filling = (turn: number) => Math.floor(turn / SLOTS.length) % FILLINGS;
 
 // Reproducible play styles. Aim at each band, then anticipate the next centre
 // crossing of the glowing box with uniform timing error up to a quarter second.
@@ -18,8 +23,9 @@ test("10,000 solo turns offer a real tradeoff between always keeping and always 
     upgrades = 0;
   for (let i = 0; i < 10000; i++) {
     const api = createSampleService(roll);
-    const { id } = await api.startTurn();
-    const log = aim(i % SLOTS.length).grab();
+    const pile = filling(i);
+    const { id, seed: turn } = await api.startTurn(pile);
+    const log = aim(i % SLOTS.length, { seed: turn, pile }).grab();
     const result = await api.finishSolo(id, log);
     if (result.status !== "caught") continue;
     kept += result.prize.cents;
@@ -55,11 +61,12 @@ test("an evenly matched room pilot catches roughly half their grabs", () => {
     wins = 0;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
   for (let i = 0; i < 10000; i++) {
-    const pilot = aim(Math.floor(random() * SLOTS.length));
-    const opponent = aim(Math.floor(random() * SLOTS.length), 1);
+    const round = { seed: i, players: 2, pile: filling(i) } as const;
+    const pilot = aim(Math.floor(random() * SLOTS.length), round);
+    const opponent = aim(Math.floor(random() * SLOTS.length), round, 1);
     const tick = 48 + Math.floor(random() * 60);
     const log = [...pilot.grab(tick), ...opponent.log];
-    if (rollCatch(replay({ seed: i, players: 2 }, log), random())) wins++;
+    if (evaluateLanding(replay(round, log)).status === "caught") wins++;
   }
   console.info({ wins });
   expect(wins).toBeGreaterThan(4000);
@@ -74,17 +81,23 @@ test("new players can nudge to brown paper, with tighter timing for stripes and 
   const tries = [0, 0, 0, 0];
   for (let i = 0; i < 10000; i++) {
     const slot = i % SLOTS.length;
-    const { tier, x, z } = SLOTS[slot];
-    if (!x && !z) continue; // Don't give the novice free centre grabs.
-    const shot = aim(slot, 0, () => Math.round(random() * 12 - 6));
-    const tick = shot.log.at(-1)!.tick + 50 + Math.floor(random() * 60);
-    const state = replay({ seed: i }, shot.grab(tick));
-    if (evaluateLanding(state).slot === slot && rollCatch(state, random())) catches[tier]++;
+    const round = { seed: i, pile: filling(i) };
+    const { tier } = SLOTS[slot];
+    const { x, z } = pileFor(round.pile).seats[slot];
+    const start = initialState(round);
+    // Don't give the novice free grabs.
+    if (Math.hypot(x - start.trolleyX, z - start.trolleyZ) < 0.6) continue;
+    const shot = aim(slot, round, 0, () => Math.round(random() * 12 - 6));
+    const tick = (shot.log.at(-1)?.tick ?? 0) + 50 + Math.floor(random() * 60);
+    const state = replay(round, shot.grab(tick));
+    const landing = evaluateLanding(state);
+    if (landing.slot === slot && landing.status === "caught") catches[tier]++;
     tries[tier]++;
   }
   const rates = catches.map((n, i) => (tries[i] ? n / tries[i] : 0));
   console.info({ brown: rates[1], stripes: rates[2], gold: rates[3] });
   expect(1 - (1 - rates[1]) ** 3).toBeGreaterThan(0.9);
-  expect(rates[2]).toBeLessThan(rates[1] - 0.1);
-  expect(rates[3]).toBeLessThan(rates[2] - 0.1);
+  // Turns start between two presents, so even brown paper often needs a nudge each way.
+  expect(rates[2]).toBeLessThan(rates[1] - 0.06);
+  expect(rates[3]).toBeLessThan(rates[2] - 0.06);
 });

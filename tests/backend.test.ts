@@ -6,6 +6,7 @@ import schema from "../convex/schema";
 import type { Input } from "../shared/contract";
 import { slotTiers } from "../shared/machine";
 import { evaluateLanding, replay } from "../shared/sim";
+import { aim } from "./aim";
 import { firstTarget, grab } from "./soloFixture";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
@@ -55,6 +56,29 @@ test("anonymous identity is stable, hashed, required on reads and writes, and pi
   await expect(t.mutation(api.turns.keep, wrong)).rejects.toThrow("Not your");
   await expect(t.mutation(api.turns.startRisk, wrong)).rejects.toThrow("Not your");
   await expect(t.mutation(api.turns.finishRisk, { ...wrong, log: [] })).rejects.toThrow("Not your");
+});
+
+test("a turn is settled on the filling its player saw, even after a reload", async () => {
+  const { t } = await setup();
+  await t.mutation(api.players.join, bob);
+  const start = (pile?: number) => t.mutation(api.turns.startTurn, { ...bob, pile });
+  for (const pile of [-1, 1.5, 2 ** 32, NaN])
+    await expect(start(pile)).rejects.toThrow("Invalid pile");
+  const seed = 4;
+  const turn = await start(seed);
+  expect(turn.pile).toBe(seed);
+  expect(await start(9)).toMatchObject({ id: turn.id, pile: seed });
+  const round = { seed: turn.seed, pile: seed };
+  const log = aim(3, round).grab();
+  const local = evaluateLanding(replay(round, log));
+  expect(local).toMatchObject({ status: "caught", slot: 3 });
+  vi.advanceTimersByTime(4000);
+  const result = await t.mutation(api.turns.finishSolo, { ...bob, turnId: turn.id, log });
+  expect(result).toMatchObject({ status: "caught", slot: 3 });
+  expect((await t.query(api.slots.live, alice))!.filled[3]).toBe(false);
+  // The jackpot round is for the same ball, also after a reload.
+  await t.mutation(api.turns.startRisk, { ...bob, turnId: turn.id });
+  expect(await start()).toMatchObject({ phase: "risking", pile: seed, decision: { slot: 3 } });
 });
 
 test.each([0, 3001])("two pilots, one slot, one refund even after %i ms", async (ms) => {
@@ -136,7 +160,7 @@ test("a risk is free and repeatable, reload hides escrow, only a win pays", asyn
   // The box slides over the middle, so an unmoved drop wins if timed right.
   let at = 1;
   const grip = () => evaluateLanding(replay({ seed: seed!, mode: "risk" }, grab(at))).grip;
-  while (at < 400 && !grip()) at++;
+  while (at < 400 && evaluateLanding(replay({ seed: seed!, mode: "risk" }, grab(at))).status !== "caught") at++;
   const log = grab(at);
   expect(grip()).toBeGreaterThan(0);
   await tick(Math.ceil((at * 1000) / 60));
@@ -196,9 +220,11 @@ test("rejects oversize, too-fast, unordered, out-of-bounds and post-grab logs wi
   }
 });
 
-test("the last choice closes the run and posts to UTC daily and all-time boards", async () => {
+test("the last choice closes the run, and a guest score never reaches the boards", async () => {
   const { t, start, tick, nickname, run } = await setup();
-  const board = (day = "2026-12-26") => t.query(api.runs.board, { ...alice, day });
+  const board = () => t.query(api.runs.board, { ...alice, day: "2026-12-26" });
+  const latest = () => t.query(api.runs.latest, alice);
+  expect(await latest()).toBeNull();
   for (let i = 0; i < 10; i++) {
     const turn = await start();
     const args = { ...alice, turnId: turn.id };
@@ -209,9 +235,8 @@ test("the last choice closes the run and posts to UTC daily and all-time boards"
     await tick(3001);
   }
   expect(await run()).toMatchObject({ status: "done", canes: 0, haul: 29000 });
-  const scores = [{ nickname, haul: 29000 }];
-  expect(await board()).toEqual({ today: scores, allTime: scores });
-  expect(await board("2026-12-27")).toEqual({ today: [], allTime: scores });
+  expect(await board()).toEqual({ today: [], allTime: [] });
+  expect(await latest()).toMatchObject({ haul: 29000, nickname, saved: false });
   expect(await start()).toMatchObject({ canes: 9, haul: 0 });
 });
 
@@ -238,4 +263,22 @@ test("accepts a late voice word during its pending window and ignores a stale on
   expect(
     await t.mutation(api.turns.finishSolo, { ...alice, turnId: next.id, log: grab() }),
   ).toEqual(result);
+});
+
+test("a marginal grab slips at the same physics tick on the server and in replay", async () => {
+  const { finish, tick, turn, live } = await setup();
+  const voice = { player: 0, control: "voice", yell: 1 } as const;
+  const log: Input[] = [
+    { ...voice, tick: 0, seq: 0, kind: "hold", level: 0.38 },
+    { ...voice, tick: 5, seq: 1, kind: "word", word: "right" },
+    { ...voice, tick: 5, seq: 2, kind: "end" },
+    ...grab(80).map((event) => ({ ...event, yell: 2, seq: event.seq + 3 })),
+  ];
+  const landing = evaluateLanding(replay({ seed: turn.seed }, log));
+  expect(landing.status).toBe("slipped");
+  await tick(1400);
+  const result = await finish(log);
+  expect(result).toEqual({ status: "slipped", slipAt: landing.slipAt });
+  expect(await finish()).toEqual(result);
+  expect((await live())!.filled[7]).toBe(true);
 });

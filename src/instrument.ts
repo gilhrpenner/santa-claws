@@ -1,15 +1,21 @@
 import * as Sentry from "@sentry/react";
+import { metricFilter } from "./telemetry";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;
+const startupName = "Santa Claws startup";
 
-// Only local app source and hashed Vite assets belong in stack frames.
+// Use the same virtual URL for frames and debug images. Debug IDs resolve
+// source maps without sending the host, room URL, query string or fragment.
 function sourceUrl(filename?: string) {
   if (!filename?.startsWith(location.origin + "/")) return;
   const path = filename.slice(location.origin.length).split(/[?#]/)[0];
-  if (/^\/(assets|src|shared)\/[\w./-]+\.[jt]sx?$/.test(path)) return location.origin + path;
+  const asset = /^\/assets\/[\w.-]+-[\w-]{8}\.js$/.test(path);
+  const source = import.meta.env.DEV && /^\/(src|shared)\/([\w-]+\/)*[\w.-]+\.[jt]sx?$/.test(path);
+  if (asset || source) return "app://" + path;
 }
 
 if (dsn) {
+  const filterMetric = metricFilter();
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
@@ -29,18 +35,29 @@ if (dsn) {
       frameContextLines: 0,
     } satisfies Sentry.ExhaustiveDataCollection,
     transportOptions: { fetchOptions: { credentials: "omit", referrerPolicy: "no-referrer" } },
+    sendClientReports: false,
     defaultIntegrations: false,
     integrations: [Sentry.globalHandlersIntegration(), Sentry.dedupeIntegration()],
-    tracesSampleRate: import.meta.env.DEV ? 1 : 0.1,
+    tracesSampler: ({ name }) => name === startupName ? (import.meta.env.DEV ? 1 : 0.1) : 0,
     tracePropagationTargets: [],
     beforeSendSpan: (span) => ({
       ...span,
-      name: "Santa Claws startup",
+      name: startupName,
       attributes: {},
       links: [],
     }),
     beforeSendLog: () => null,
-    beforeSendMetric: () => null,
+    beforeSendMetric(metric) {
+      const safe = filterMetric(metric);
+      return safe && {
+        ...safe,
+        attributes: {
+          ...safe.attributes,
+          "sentry.environment": import.meta.env.MODE,
+          "sentry.release": Sentry.getClient()?.getOptions().release,
+        },
+      };
+    },
     beforeSend(event, hint) {
       // Errors can contain player speech. Only send code locations and error classes.
       hint.attachments = [];
@@ -50,11 +67,12 @@ if (dsn) {
         event_id: event.event_id,
         timestamp: event.timestamp,
         level: event.level,
-        platform: event.platform,
-        environment: event.environment,
-        release: event.release,
+        platform: "javascript",
+        environment: import.meta.env.MODE,
+        release: Sentry.getClient()?.getOptions().release,
         debug_meta: {
-          images: event.debug_meta?.images?.flatMap(({ code_file, debug_id }) => {
+          images: event.debug_meta?.images?.flatMap(({ type, code_file, debug_id }) => {
+            if (type !== "sourcemap" || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(debug_id)) return [];
             const file = sourceUrl(code_file);
             return file ? [{ type: "sourcemap" as const, code_file: file, debug_id }] : [];
           }),
@@ -77,6 +95,6 @@ if (dsn) {
     },
   });
 
-  const startup = Sentry.startInactiveSpan({ name: "Santa Claws startup", op: "pageload" });
+  const startup = Sentry.startInactiveSpan({ name: startupName, op: "pageload" });
   window.addEventListener("load", () => startup.end(), { once: true });
 }

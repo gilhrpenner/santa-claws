@@ -8,15 +8,18 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
 import type * as health from "../health.js";
+import type * as jackpot from "../jackpot.js";
 import type * as players from "../players.js";
 import type * as prizeIngest from "../prizeIngest.js";
 import type * as prizes from "../prizes.js";
-import type * as roomInputs from "../roomInputs.js";
+import type * as races from "../races.js";
 import type * as roomValues from "../roomValues.js";
 import type * as rooms from "../rooms.js";
 import type * as runs from "../runs.js";
 import type * as slots from "../slots.js";
+import type * as storePrice from "../storePrice.js";
 import type * as turns from "../turns.js";
 import type * as values from "../values.js";
 import type * as voice from "../voice.js";
@@ -28,15 +31,18 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   health: typeof health;
+  jackpot: typeof jackpot;
   players: typeof players;
   prizeIngest: typeof prizeIngest;
   prizes: typeof prizes;
-  roomInputs: typeof roomInputs;
+  races: typeof races;
   roomValues: typeof roomValues;
   rooms: typeof rooms;
   runs: typeof runs;
   slots: typeof slots;
+  storePrice: typeof storePrice;
   turns: typeof turns;
   values: typeof values;
   voice: typeof voice;

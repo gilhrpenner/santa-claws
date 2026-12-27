@@ -17,10 +17,9 @@ import {
 import { freeGeometry } from "../kit/build";
 import type { Studio } from "../kit/materials";
 import { clamp } from "../kit/motion";
-import { GROUND, HIP, INNER_Z, pileHeight, type Burst, type Stage } from "../stage";
+import { GROUND, HIP, INNER_Z, type Burst, type Stage } from "../stage";
 import type { Part } from "../world";
-import { WRAP } from "./presents";
-import { coal } from "./santa";
+import { showPosition } from "./presents";
 
 type Bit = {
   p: Vector3;
@@ -53,7 +52,7 @@ class Pool {
   private fade: InstancedBufferAttribute | null = null;
   private busy = 0;
 
-  constructor(geometry: PlaneGeometry | BoxGeometry | ReturnType<typeof coal>, material: Material, private count: number, private facing: boolean) {
+  constructor(geometry: PlaneGeometry | BoxGeometry, material: Material, private count: number, private facing: boolean) {
     this.mesh = new InstancedMesh(geometry, material, count);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3);
@@ -129,20 +128,17 @@ const AXIS = new Vector3(0, 0, 1);
 const TURN = new Quaternion();
 const spread = (amount: number) => (Math.random() - 0.5) * 2 * amount;
 
-/** Confetti, torn wrapping, snow puffs, soot and falling coal. */
+/** Foil confetti, sparks and snow puffs. */
 export class Effects implements Part {
   readonly root = new Group();
   private chips: Pool;
   private puffs: Pool;
-  private lumps: Pool;
   private stars: Pool;
   private breathIn = 0;
 
   constructor(studio: Studio, fine: boolean) {
     this.chips = new Pool(new BoxGeometry(1, 1, 0.12), studio.make({ rough: 0.55, painted: false, depth: 0 }), fine ? 260 : 130, false);
     this.chips.mesh.castShadow = fine;
-    this.lumps = new Pool(coal(0.36), studio.make({ rough: 0.4, depth: 0 }), 26, false);
-    this.lumps.mesh.castShadow = true;
     const fading = (additive: boolean) => {
       const material = additive
         ? studio.light(studio.textures.star, "#ffffff")
@@ -162,13 +158,13 @@ export class Effects implements Part {
     this.puffs.mesh.renderOrder = 7;
     this.stars = new Pool(new PlaneGeometry(1, 1), fading(true), 60, true);
     this.stars.mesh.renderOrder = 8;
-    this.root.add(this.chips.mesh, this.lumps.mesh, this.puffs.mesh, this.stars.mesh);
+    this.root.add(this.chips.mesh, this.puffs.mesh, this.stars.mesh);
   }
 
-  private fire(burst: Burst) {
+  private fire(burst: Burst, stage: Stage) {
     const { power, at: { x, y, z } } = burst;
     // Outside the glass things land in the snow, inside on the heap.
-    const rest = z > INNER_Z ? GROUND + 0.12 : pileHeight(x, z) - 0.05;
+    const rest = z > INNER_Z ? GROUND + 0.12 : stage.surface(x, z) - 0.05;
     const puff = (tint: string, n: number, size: number, up: number, wide: number, life: number, alpha = 0.8) => {
       for (let i = 0; i < n; i++)
         this.puffs.add(color.set(tint), (b) => {
@@ -215,38 +211,29 @@ export class Effects implements Part {
     if (burst.kind === "snow") puff("#fff3e0", Math.round(12 * power), 0.7, 1.4, 0.9 * power, 0.8, 0.7);
     if (burst.kind === "steam") puff("#ffffff", Math.round(6 + 6 * power), 0.55, 1.6, 0.7, 0.8, 0.65);
     if (burst.kind === "sparkle") shine("#fff0b8", Math.round(12 * power), 3, 0.8);
-    if (burst.kind === "soot") {
-      puff("#2a2530", 22, 1.25, 1.8, 1.2, 1.7, 0.95);
-      puff("#6b5f66", 8, 0.9, 2.6, 1, 1.5, 0.6);
-    }
     if (burst.kind === "confetti") {
-      shred(["#ff4d4d", "#ffd23f", "#3bd1c7", "#ffffff", "#ff8fd0", "#6fdc6f"], 90, 7.5, 0.2);
+      shred(["#ff344a", "#ffbd30", "#fce29c", "#fffbdf", "#2aafc8"], 64, 8.5, 0.145);
       shine("#ffe08a", 22, 5.5, 0.9);
     }
     if (burst.kind === "paper") {
-      const wrap = WRAP[burst.tier];
-      shred([wrap.paper, wrap.paper, wrap.ribbon], 46, 5.2, 0.42);
-      puff("#fff3e0", 8, 1, 1, 0.9, 0.7);
+      // The latch releases a short shower of gold sparks as the two halves separate.
+      shine("#fff4c6", burst.tier === 4 ? 28 : 15, 8, 0.52);
     }
     if (burst.kind === "pow") {
       shine("#ffd45a", 12, 4.5, 0.85);
       puff("#ffffff", 5, 0.7, 0.8, 0.7, 0.5);
     }
-    if (burst.kind === "coal")
-      for (let i = 0; i < 16; i++)
-        this.lumps.add(color.set("#fff"), (b) => {
-          b.p.set(x + spread(1.1), y + Math.random() * 2.2, z + 0.5 + spread(0.7));
-          b.v.set(spread(1.2), -2, 0.4 + spread(0.5));
-          b.size.setScalar(0.6 + Math.random() * 0.6);
-          b.gravity = 17;
-          b.life = 4.2;
-          b.floor = rest;
-          b.spin.set(spread(6), spread(6), spread(6));
-        });
   }
 
   update(stage: Stage, camera: PerspectiveCamera) {
-    for (const burst of stage.bursts) this.fire(burst);
+    for (const burst of stage.bursts) {
+      const opening = stage.phase === "unwrapping" && (burst.kind === "paper" || burst.kind === "confetti");
+      if (opening) {
+        const at = showPosition(burst.at.clone());
+        at.z -= 1.12;
+        this.fire({ ...burst, at }, stage);
+      } else this.fire(burst, stage);
+    }
     // Ears whistle once he is close to bursting.
     this.breathIn -= stage.dt;
     if (stage.charge > 0.55 && this.breathIn < 0) {
@@ -264,7 +251,7 @@ export class Effects implements Part {
           b.turn.z = Math.random() * 6;
         });
     }
-    for (const pool of [this.chips, this.puffs, this.lumps, this.stars]) pool.step(stage.dt, camera);
+    for (const pool of [this.chips, this.puffs, this.stars]) pool.step(stage.dt, camera);
   }
 
   dispose() {

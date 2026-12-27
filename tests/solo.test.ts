@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { RoundClock } from "../src/game/clock";
 import { CHUTE, SLOTS } from "../shared/contract";
-import { replay } from "../shared/sim";
+import { evaluateLanding, initialState, replay } from "../shared/sim";
+import { CARD_FACE_MS, FLIGHT_MS, LIFT_MS, OPEN_MS, PHASE_MS, unwrapMotion } from "../shared/timing";
 import { SoloRun } from "../src/game/solo";
 import { createSampleService, type SoloService } from "../src/game/service";
 
@@ -53,12 +54,15 @@ test("a snatched slot still refunds the cane after restock, and results are repe
 
 async function play(overrides: Partial<SoloService> = {}) {
   let time = 0;
+  const api = createSampleService(
+    () => 0,
+    () => time,
+  );
   const run = new SoloRun(
     {
-      ...createSampleService(
-        () => 0,
-        () => time,
-      ),
+      ...api,
+      // Without a filling, a turn starts right above the centre present.
+      startTurn: () => api.startTurn(),
       ...overrides,
     },
     () => time,
@@ -93,17 +97,17 @@ test.each(["slipped", "snatched", "miss"] as const)(
     expect(run.seconds).toBe(20);
     await advance(20000);
     expect(run.phase).toBe("plunging");
-    await advance(450);
+    await advance(PHASE_MS.plunging);
     if (status !== "snatched") {
-      await advance(300);
+      await advance(PHASE_MS.grabbing);
       expect(run.getState().holding).toBe(status === "slipped");
-      await advance(750);
-      if (run.phase === "carrying") await advance(1300);
+      await advance(PHASE_MS.lifting);
+      if (run.phase === "carrying") await advance(PHASE_MS.carrying);
     }
     expect(run.phase).toBe(status === "snatched" ? "snatched" : "slipped");
     expect(run.canes).toBe(status === "snatched" ? 10 : 9);
     expect(run.haul).toBe(0);
-    await advance(1200);
+    await advance(PHASE_MS[status === "snatched" ? "snatched" : "slipped"]);
     expect(run.phase).toBe("aiming");
     expect(finishes).toBe(1);
   },
@@ -125,20 +129,29 @@ test("a restored input log preserves the swing and advances controller counters 
   expect(resumed.state).toEqual(replay({ seed: 7 }, resumed.log));
 });
 
-test("3.5 seconds to unwrap, carrying the same sealed gift to the chute", async () => {
+test("the full sponsor card holds still for at least 1.5 seconds before the flip", () => {
+  const open = unwrapMotion(OPEN_MS);
+  expect(unwrapMotion(OPEN_MS + 1500)).toBe(open);
+  expect(unwrapMotion(CARD_FACE_MS)).toBeGreaterThan(open);
+  expect(unwrapMotion(PHASE_MS.unwrapping)).toBe(1);
+});
+
+test("the sealed gift reaches the chute and the sponsor stays readable before the flip", async () => {
   const { run, advance, grab } = await play();
   await grab();
   expect(run.canSkip).toBe(false);
   run.skip();
   expect(run.getState()).toMatchObject({ phase: "plunging", holding: false, targetSlot: 7 });
-  await advance(450);
+  expect(CARD_FACE_MS - OPEN_MS).toBeGreaterThanOrEqual(1700);
+  expect(FLIGHT_MS + CARD_FACE_MS).toBeLessThan(7000);
+  await advance(PHASE_MS.plunging);
   expect(run.getState().slots[7].filled).toBe(true);
   expect(run.phase).toBe("grabbing");
-  await advance(300);
+  await advance(PHASE_MS.grabbing);
   expect(run.getState()).toMatchObject({ phase: "lifting", holding: true, prize: null });
   expect(run.getState().slots[7].filled).toBe(false);
-  await advance(750);
-  await advance(650);
+  await advance(PHASE_MS.lifting);
+  await advance(PHASE_MS.carrying / 2);
   expect(run.getState()).toMatchObject({
     phase: "carrying",
     targetSlot: 7,
@@ -148,7 +161,7 @@ test("3.5 seconds to unwrap, carrying the same sealed gift to the chute", async 
     trolleyX: CHUTE.x / 2,
     trolleyZ: CHUTE.z / 2,
   });
-  await advance(650);
+  await advance(PHASE_MS.carrying / 2);
   expect(run.getState()).toMatchObject({
     phase: "dropping",
     holding: false,
@@ -160,9 +173,14 @@ test("3.5 seconds to unwrap, carrying the same sealed gift to the chute", async 
     swingX: 0,
     swingZ: 0,
   });
-  await advance(700);
+  await advance(PHASE_MS.dropping);
   expect(run.getState()).toMatchObject({ phase: "unwrapping", prize: { cents: 2900 } });
-  await advance(720);
+  expect(run.opened).toBe(false);
+  await advance(OPEN_MS);
+  expect(run.opened).toBe(false);
+  await advance(CARD_FACE_MS - OPEN_MS);
+  expect(run.opened).toBe(true);
+  await advance(PHASE_MS.unwrapping - CARD_FACE_MS);
   expect(run.phase).toBe("deciding");
   expect(run.haul).toBe(0);
   run.keep();
@@ -171,32 +189,35 @@ test("3.5 seconds to unwrap, carrying the same sealed gift to the chute", async 
 });
 
 test("a failed grip can slip mid-lift or mid-carry and freezes at the slip point", async () => {
-  for (const seed of [1, 0]) {
+  for (const slip of [310, 1300]) {
     const { run, advance, grab } = await play({
       async startTurn() {
-        return { id: "a", seed, restockMs: SLOTS.map(() => 0) };
+        return { id: "a", seed: 1, restockMs: SLOTS.map(() => 0) };
       },
       async finishSolo() {
-        return { status: "slipped" };
+        return { status: "slipped", slipAt: LIFT_MS + slip };
       },
     });
     await grab();
-    await advance(450);
-    await advance(300);
+    await advance(PHASE_MS.plunging);
+    await advance(PHASE_MS.grabbing);
     expect(run.getState().holding).toBe(true);
-    await advance(200);
-    if (seed === 0) {
-      expect(run.phase).toBe("lifting");
-      await advance(550);
-      await advance(300);
+    if (slip === 1300) {
+      expect(slip).toBeGreaterThan(PHASE_MS.lifting);
+      await advance(PHASE_MS.lifting);
+      await advance(slip - PHASE_MS.lifting - 10);
       expect(run.getState()).toMatchObject({ phase: "carrying", holding: true });
-      await advance(350);
+    } else {
+      expect(slip).toBeLessThan(PHASE_MS.lifting);
+      await advance(slip - 10);
+      expect(run.getState()).toMatchObject({ phase: "lifting", holding: true });
     }
+    await advance(10);
     const state = run.getState();
     expect(state).toMatchObject({ phase: "slipped", holding: false, prize: null });
     expect(state.trolleyX).toBeGreaterThan(CHUTE.x);
     expect(state.trolleyZ).toBeLessThan(CHUTE.z);
-    if (seed === 0) expect(state.trolleyZ).toBeGreaterThan(0);
+    if (slip === 1300) expect(state.trolleyZ).toBeGreaterThan(0);
     await advance(400);
     expect(run.getState().trolleyZ).toBe(state.trolleyZ);
     expect(run.haul).toBe(0);
@@ -213,7 +234,7 @@ test("waiting for a retry never shows an unconfirmed catch or takes a second can
     },
   });
   await grab();
-  await advance(4000);
+  await advance(FLIGHT_MS);
   expect(run.getState()).toMatchObject({ phase: "plunging", holding: false, prize: null });
   expect(run.canes).toBe(9);
   run.retry!();
@@ -237,8 +258,54 @@ test("the live pile never empties our present early or shows it twice", async ()
   await advance(100);
   expect(run.getState().slots[7].filled).toBe(true);
   run.filled = SLOTS.map(() => true);
-  await advance(400);
-  await advance(300);
+  await advance(PHASE_MS.plunging);
+  await advance(PHASE_MS.grabbing);
   expect(run.getState()).toMatchObject({ phase: "lifting", holding: true });
   expect(run.getState().slots[7].filled).toBe(false);
+});
+
+test("the caught ball stays the jackpot ball, on screen and in the replayed grab", async () => {
+  const { run, advance, grab } = await play();
+  await grab();
+  for (const phase of ["plunging", "grabbing", "lifting", "carrying", "dropping", "unwrapping"] as const)
+    await advance(PHASE_MS[phase]);
+  expect(run.getState()).toMatchObject({ phase: "deciding", targetSlot: 7, jackpotSlot: 7 });
+  run.feed();
+  await advance(0);
+  expect(run.getState()).toMatchObject({ phase: "risking", targetSlot: null, jackpotSlot: 7 });
+});
+
+test.each(["deciding", "risking"] as const)("a reload while %s still shows the caught ball", async (phase) => {
+  const { run, advance } = await play({
+    async startTurn() {
+      return {
+        id: "a", seed: 1, pile: 42, restockMs: SLOTS.map(() => 0),
+        snapshot: {
+          canes: 9, haul: 0, prizes: [], elapsedMs: 100, phase,
+          decision: {
+            status: "caught", slot: 3, offer: { min: 1, max: 2 },
+            prize: { name: "Mug", cents: 1, shape: "mug", color: "#ffffff" },
+          },
+        },
+      };
+    },
+    async startRisk() {
+      return 9;
+    },
+  });
+  expect(run.getState()).toMatchObject({
+    phase, pile: 42, jackpotSlot: 3, targetSlot: phase === "deciding" ? 3 : null,
+  });
+  if (phase === "deciding") {
+    run.feed();
+    await advance(0);
+    expect(run.getState()).toMatchObject({ phase: "risking", jackpotSlot: 3 });
+  }
+});
+
+test("the jackpot is touched at its real size, and as hard to hold whichever ball it is", () => {
+  const at = (jackpotSlot: number, trolleyX: number) =>
+    evaluateLanding({ ...initialState({ seed: 1, mode: "risk", jackpotSlot }), jackpotX: 0, trolleyX }).status;
+  expect(at(3, 0.85)).toBe("miss");
+  for (let x = 0; x < 0.8; x += 0.02) expect(at(3, x)).toBe(at(7, x));
 });

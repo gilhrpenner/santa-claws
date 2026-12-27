@@ -1,6 +1,5 @@
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 0,
-});
-export const cash = (cents: number) => money.format(cents / 100);
+const usd = { style: "currency", currency: "USD" } as const;
+const dollars = new Intl.NumberFormat("en-US", { ...usd, minimumFractionDigits: 0 });
+const exact = new Intl.NumberFormat("en-US", usd);
+/** $29, but $12.50. */
+export const cash = (cents: number) => (cents % 100 ? exact : dollars).format(cents / 100);

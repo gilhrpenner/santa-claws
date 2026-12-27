@@ -146,14 +146,8 @@
   background: var(--team);
   box-shadow: inset 0 3px #ffffff77;
 }
-.jackpot {
-  font:
-    3.2rem/1 "Lilita One",
-    sans-serif;
-  color: #c32941;
-}
-
 .room-hud {
+  grid-template-columns: minmax(0, 1fr);
   width: min(96%, 540px);
   z-index: 1;
   display: grid;
@@ -192,44 +186,6 @@
   font-size: clamp(10px, 2.85vw, 15px);
   font-weight: 950;
 }
-.player-tag meter {
-  appearance: none;
-  display: block;
-  background: #d8e6de;
-  width: 100%;
-  height: 8px;
-  border-radius: 5px;
-  overflow: hidden;
-  margin-block: 2px;
-}
-.player-tag meter::-webkit-meter-bar {
-  border: 0;
-  background: #d8e6de;
-}
-.player-tag meter::-webkit-meter-optimum-value {
-  background: var(--team);
-}
-.player-tag meter::-moz-meter-bar {
-  background: var(--team);
-}
-.player-tag div {
-  position: relative;
-  font: 1.16em/1.2 var(--arcade-font);
-}
-.player-tag b:not(:empty) {
-  position: absolute;
-  inset: 0;
-  background: var(--night);
-  color: white;
-  border-radius: 10px;
-  font: 1em/1.2 var(--arcade-font);
-}
-.shove-call {
-  font: clamp(28px, 7vw, 40px)/1 var(--arcade-font);
-  color: #c7273a;
-  transform: rotate(-9deg);
-  filter: drop-shadow(0 3px #ffcf4b);
-}
 .scream .dock {
   min-height: 0;
 }
@@ -255,17 +211,6 @@
     0 11px #173d4566,
     inset 0 0 0 4px var(--cream);
   pointer-events: none;
-}
-.room-splash.long {
-  font-size: clamp(19px, 5.6vw, 32px);
-}
-.room-splash strong {
-  display: block;
-  color: #bc2137;
-  font-size: 2em;
-}
-.payoff {
-  animation: payoff 0.38s cubic-bezier(0.18, 0.88, 0.19, 1.35);
 }
 @keyframes payoff {
   from {
@@ -293,6 +238,13 @@
   .room-splash {
     font-size: 24px;
   }
+  .opening {
+    --ball: min(52px, 80cqi);
+    height: 84px;
+  }
+  main.wide .party-card h1 {
+    font-size: 2rem;
+  }
   .party-card {
     padding-block: 14px 9px;
     gap: 8px;
@@ -310,23 +262,214 @@
     padding-inline: 2px;
   }
 }
-.payoff[data-shove] {
-  color: white;
-  background: #c7273a;
-  text-shadow: 0 3px #901c2b;
+
+/* A sealed ball with its logo. */
+.ball {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--ball, 22px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #ffefcf;
+  box-shadow:
+    inset 0 -0.2em 0.35em #0008,
+    inset 0 0.16em 0.2em #fff9;
 }
-.payoff::before,
-.payoff::after {
+.ball img {
+  width: 84%;
+  height: 46%;
+  object-fit: contain;
+}
+
+/* The race ---------------------------------------------------------------------------------- */
+.player-tag .tally {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+}
+.tally > b {
+  flex: none;
+  min-width: 0.9em;
+  font: 1.5em/1 var(--arcade-font);
+}
+/* A long haul overlaps instead of growing. The newest ball lies on top and in full. */
+.balls {
+  --ball: 22px;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding-right: 6px;
+}
+.balls > i {
+  display: flex;
+  flex: 0 1 24px;
+  min-width: 0;
+}
+.balls > i:last-child {
+  flex-shrink: 0;
+}
+.player-tag > small {
+  display: block;
+  font-size: 0.8em;
+}
+.race .dock {
+  position: relative;
+}
+.race .notice:not(:empty) {
   position: absolute;
-  content: "★";
-  font-size: 1.2em;
-  color: #ffcf4b;
-  -webkit-text-stroke: 0.06em var(--ink);
-  top: -0.56em;
-  left: -0.24em;
-  transform: rotate(-16deg);
+  z-index: 2;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: 94%;
 }
-.payoff::after {
-  inset: auto -0.24em -0.52em auto;
-  transform: rotate(12deg);
+@media (prefers-reduced-motion: no-preference) {
+  .tally > b,
+  .balls > i:last-child .ball,
+  .opening > * {
+    animation: payoff 0.38s cubic-bezier(0.18, 0.88, 0.19, 1.35);
+  }
+  .opening > .ball {
+    animation:
+      payoff 0.3s,
+      rattle 0.12s 0.3s infinite alternate ease-in-out;
+  }
+}
+@keyframes rattle {
+  from {
+    rotate: -7deg;
+  }
+  to {
+    rotate: 7deg;
+  }
+}
+
+/* The final haul: a column each, side by side at any width. */
+.wide .party-card {
+  width: min(100%, 940px);
+}
+.race-board {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(4px, 1vw, 14px);
+}
+.race-board > li {
+  container-type: inline-size;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 5px;
+  border: 2px solid var(--team);
+  border-radius: 16px;
+  background: #ffffff17;
+}
+.race-board > li[data-winner] {
+  outline: 4px solid #ffcf4b;
+}
+.party-card .race-board h2 {
+  width: 100%;
+  font: 900 14px/1.15 Nunito, sans-serif;
+  overflow-wrap: anywhere;
+  min-height: 3.45em;
+  display: grid;
+  place-content: center;
+}
+.race-board > li > strong {
+  font: min(23px, 28cqi)/1.1 "Lilita One", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.opening {
+  --ball: min(68px, 80cqi);
+  width: 100%;
+  height: 112px;
+  display: grid;
+  place-items: center;
+}
+.opened {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 4px;
+  color: #2b1503;
+  background: linear-gradient(#fff8e6, #ffe7a8);
+  border: 2px solid #ffcf4b;
+  border-radius: 10px;
+  font: 800 11px/1.15 Nunito, sans-serif;
+  overflow-wrap: anywhere;
+}
+.opened span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.opened b {
+  display: block;
+  margin-top: 3px;
+  font: 18px/1 "Lilita One", sans-serif;
+  color: #b3172a;
+}
+.race-board ul {
+  --ball: 18px;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.race-board ul > li {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+.race-board ul > li > span:not(.ball) {
+  display: none;
+}
+.race-board ul > li > b {
+  margin-left: auto;
+}
+@container (min-width: 110px) {
+  .race-board ul {
+    --ball: 24px;
+  }
+  .race-board ul > li {
+    gap: 6px;
+    font-size: 14px;
+  }
+  .party-card .race-board h2 {
+    min-height: 1.2em;
+  }
+}
+@container (min-width: 170px) {
+  .race-board > li > strong {
+    font-size: 32px;
+  }
+  .opened {
+    font-size: 15px;
+  }
+  .opened b {
+    font-size: 26px;
+  }
+  .race-board ul > li > span:not(.ball) {
+    display: block;
+    text-align: left;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }

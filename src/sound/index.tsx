@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { SoundEvents, type Frame } from "./events";
-import { mixLevel, quietGain, type Mode } from "./mixer";
+import { clatter, SoundEvents, type Frame } from "./events";
+import { mixLevel, roomGain, type Mode } from "./mixer";
+import { rattle } from "../scene/view";
 import { sound } from "./session";
 import "./sound.css";
 
@@ -13,12 +14,14 @@ export function useSoundSession(demo: string | null) {
 export function useGameSound(mode: Mode, read: () => Frame | undefined) {
   const sample = useEffectEvent(read);
   useEffect(() => {
+    sound.crowded = mode === "room";
     let raf: number;
     let revision = sound.revision;
     let events: SoundEvents | undefined;
     function draw(now: number) {
       raf = requestAnimationFrame(draw);
       const mixer = sound.running;
+      const hits = rattle.splice(0);
       // Don't replay queued animation or a stale result after unlock/rejoin.
       if (revision !== sound.revision) {
         revision = sound.revision;
@@ -32,8 +35,15 @@ export function useGameSound(mode: Mode, read: () => Frame | undefined) {
         return;
       }
       events ??= new SoundEvents();
-      const { cues, motion } = events.read(frame, now);
-      mixer.update(mixLevel(mode, frame), cues, motion);
+      const { cues, motion, strikes } = events.read(frame, now);
+      const { state } = frame;
+      mixer.update(mixLevel(mode, frame), {
+        cues,
+        motion,
+        strikes: [...strikes, ...clatter(hits)],
+        music: mode !== "room" && (frame.summary || state.phase === "attract"),
+        yelling: (state.players[frame.player ?? 0]?.level ?? 0) > 0,
+      });
       for (const cue of cues) {
         if (
           (cue === "grab" || cue === "slip") &&
@@ -50,12 +60,38 @@ export function useGameSound(mode: Mode, read: () => Frame | undefined) {
   }, [mode]);
 }
 
-// The last RoomMatch unmounts before the final standings appear.
+/** Balls rain into the machine behind a menu. Quiet as soon as a mic opens. */
+export function useMachineSound(on: boolean, music = false) {
+  useEffect(() => {
+    let raf: number;
+    function draw() {
+      raf = requestAnimationFrame(draw);
+      const hits = rattle.splice(0);
+      if (!on) return;
+      if (music) sound.running?.music(true);
+      if (!hits.length) return;
+      const strikes = clatter(hits);
+      if (!strikes.length) return;
+      sound.startMenu();
+      sound.running?.update(0.85, { strikes, music });
+    }
+    raf = requestAnimationFrame(() => {
+      if (on && music) sound.startMenu();
+      draw();
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      sound.mixer?.clear();
+    };
+  }, [on, music]);
+}
+
+// Plays once the last ball is open, not for somebody who reloads onto the final standings.
 export function useRoomWinner(status?: string) {
   const last = useRef(status);
   useEffect(() => {
     if (last.current === "playing" && status === "finished")
-      sound.running?.play("winner", quietGain);
+      sound.running?.play("winner", roomGain);
     last.current = status;
     if (status === "finished") return () => sound.mixer?.clear();
   }, [status]);

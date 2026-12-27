@@ -58,7 +58,7 @@ export class RoundClock {
     this.state = step(this.previous, pending);
   }
 
-  /** Interpolate just the drawing, never the logged inputs or the grab roll. */
+  /** Interpolate just the drawing, never the logged inputs or the grab outcome. */
   display() {
     const fields = sceneFields(this.state);
     if (!this.state.grabbed) {

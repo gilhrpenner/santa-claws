@@ -1,40 +1,111 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ComponentType,
+} from "react";
+import type { GameSceneProps } from "../shared/contract";
 import { isFlatView } from "../shared/view";
-import { useSoundSession } from "./sound";
+import { Backdrop, useSceneStatus } from "./game/Backdrop";
+import { SoloGame } from "./game/SoloGame";
 import { Start } from "./game/Start";
+import { pendingHaul } from "./game/account";
 import { usePile, type Connection } from "./game/convex";
+import { SaveReturn } from "./game/SaveHaul";
+import { countGrabs } from "./game/monitoring";
 import { chooseScene } from "./game/SceneLoader";
-import { createSampleService } from "./game/service";
+import { createSampleService, type SoloService } from "./game/service";
 import { SoloRun } from "./game/solo";
 import { useVoice, type CreateVoice } from "./game/useVoice";
+import { machine } from "./scene/idle";
+import { useSoundSession } from "./sound";
+import { preloadAnnouncer } from "./sound/announcer";
+import { sound } from "./sound/session";
 import { createVoiceController } from "./voice";
 import { voiceToken } from "./voice/token";
 
+const openScreamOff = () => import("./game/ScreamOff");
+const ScreamOff = lazy(openScreamOff);
 const SoundDemo = lazy(() => import("./sound/Demo"));
-const ScreamOff = lazy(() => import("./game/ScreamOff"));
 const SceneDemo = lazy(() => import("./scene/demo/SceneDemo"));
 const VoiceDemo = lazy(() => import("./voice/Demo"));
-const SoloGame = lazy(() => import("./game/SoloGame").then((m) => ({ default: m.SoloGame })));
 const YellDemo = lazy(() => import("./game/YellDemo").then((m) => ({ default: m.YellDemo })));
 
-type Play = { game: SoloRun; shared: boolean; setup: boolean };
+/** The announcer introduces a new run once its warm-up is over, and never a turn in progress. */
+type Play = { game: SoloRun; shared: boolean; intro?: "after warm-up" | "now" };
 
+/** How long until most of a new filling has come to rest. */
+const REFILL_MS = 3400;
+
+/** A run on the machine that is already on screen. */
+function newRun(service: SoloService) {
+  const game = new SoloRun(countGrabs(service), undefined, machine.pile);
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) game.refillMs = REFILL_MS;
+  return game;
+}
+
+/** The 3D machine stays put behind whichever page is up. Pages get no Scene if it ever fails. */
 export default function App({ connection }: { connection?: Connection }) {
-  const [rooms, setRooms] = useState(() => new URLSearchParams(location.search).has("room"));
-  const { nickname, live } = usePile(rooms ? undefined : connection);
-  const [play, setPlay] = useState<Play>();
-  const [, redraw] = useReducer((n) => n + 1, 0);
   const [Scene] = useState(() => chooseScene(location.search));
+  const { failed } = useSceneStatus();
+  const demo = new URLSearchParams(location.search).get("demo");
+  useSoundSession(demo);
+  if (demo === "sound")
+    return (
+      <Suspense>
+        <SoundDemo />
+      </Suspense>
+    );
+  if (demo === "scene" && !isFlatView(location.search))
+    return (
+      <Suspense>
+        <SceneDemo />
+      </Suspense>
+    );
+  const Live = failed || isDrill(demo) ? undefined : Scene;
+  return (
+    <>
+      {Live && <Backdrop Scene={Live} />}
+      <Pages connection={connection} demo={demo} Scene={Live} />
+    </>
+  );
+}
+
+const isDrill = (demo: string | null) => demo === "voice" || demo === "yell";
+
+type PagesProps = {
+  connection?: Connection;
+  demo: string | null;
+  Scene?: ComponentType<GameSceneProps>;
+};
+
+function Pages({ connection, demo, Scene }: PagesProps) {
+  const [rooms, setRooms] = useState(() => new URLSearchParams(location.search).has("room"));
+  const { live } = usePile(rooms ? undefined : connection);
+  const [play, setPlay] = useState<Play>();
+  // The server keeps a turn that somebody left. Its clock is running.
+  const leftOpen = useRef(false);
+  const [saving, setSaving] = useState(pendingHaul);
+  const [, redraw] = useReducer((n) => n + 1, 0);
   const createVoice: CreateVoice = (handlers) =>
     createVoiceController(
       handlers,
       voiceToken(connection?.client, connection?.key ?? "", connection?.ready),
+      { spill: sound.spill },
     );
   const game = play?.game;
   const voice = useVoice(createVoice, game?.turnId, {
     onEvent: (event) => game?.input(event, "voice"),
+    onDecision: game?.phase === "deciding" && !game.busy && !game.retry ? game.choose : undefined,
     onMeter: () => {},
-  });
+  }, true, "solo");
+
+  // Ready before anybody asks, so Claw Rush opens at once.
+  useEffect(() => void openScreamOff().catch(() => {}), []);
 
   useEffect(() => {
     if (!live || !connection || play || rooms || location.search.includes("demo=")) return;
@@ -45,8 +116,8 @@ export default function App({ connection }: { connection?: Connection }) {
         "navigation",
       ) as PerformanceNavigationTiming[];
       if (resume && navigation?.type === "reload") {
-        // Reload never reopens a mic. startTurn returns the outstanding turn atomically.
-        setPlay({ game: new SoloRun(connection.service), shared: true, setup: false });
+        // Resume only after a fresh gesture opens the mic.
+        setPlay({ game: newRun(connection.service), shared: true });
       }
     } catch {
       /* Manual start still resumes the server run. */
@@ -54,10 +125,10 @@ export default function App({ connection }: { connection?: Connection }) {
   }, [connection, live, play, rooms]);
 
   useEffect(() => {
-    if (!play?.shared || play.setup) return;
+    if (!play?.shared) return;
     const { game } = play;
     function remember() {
-      if (game.summary) return;
+      if (game.summary || (game.phase === "attract" && !game.busy)) return;
       game.save();
       try {
         sessionStorage.setItem("santa-claws.resume", "1");
@@ -82,42 +153,35 @@ export default function App({ connection }: { connection?: Connection }) {
     };
   }, [game]);
 
-  useEffect(() => {
-    if (play?.setup && (voice.status === "ready" || voice.failed))
-      setPlay({ ...play, setup: false });
-  }, [play, voice.status, voice.failed]);
-
-  function start(yell: boolean, practice = false) {
-    if (yell) voice.start();
-    else voice.stop();
-    const service = !practice && live && connection?.service;
+  function start() {
+    voice.start();
+    preloadAnnouncer();
+    const service = live && connection?.service;
     setPlay({
-      game: new SoloRun(service || createSampleService()),
+      game: newRun(service || createSampleService()),
       shared: !!service,
-      setup: yell,
+      intro: service && leftOpen.current ? undefined : "after warm-up",
     });
+    leftOpen.current = false;
+  }
+
+  function endWarmUp() {
+    voice.endWarmUp();
+    setPlay((now) => (now?.intro ? { ...now, intro: "now" } : now));
+  }
+
+  function introduced() {
+    setPlay((now) => now && { ...now, intro: undefined });
   }
 
   function back() {
     game?.save();
+    leftOpen.current = !!play?.shared && !!game && !game.summary && game.phase !== "attract";
+    if (game) machine.pile = game.pile;
     voice.stop();
     setPlay(undefined);
   }
 
-  const demo = new URLSearchParams(location.search).get("demo");
-  useSoundSession(demo);
-  if (demo === "sound")
-    return (
-      <Suspense>
-        <SoundDemo />
-      </Suspense>
-    );
-  if (demo === "scene" && !isFlatView(location.search))
-    return (
-      <Suspense>
-        <SceneDemo />
-      </Suspense>
-    );
   if (demo === "voice")
     return (
       <Suspense>
@@ -132,7 +196,13 @@ export default function App({ connection }: { connection?: Connection }) {
     );
   if (rooms)
     return (
-      <Suspense fallback={<main role="status">Opening Scream-Off…</main>}>
+      <Suspense
+        fallback={
+          <main className={Scene && "dimensional"} role="status">
+            Opening Claw Rush…
+          </main>
+        }
+      >
         <ScreamOff
           connection={connection}
           Scene={Scene}
@@ -141,31 +211,35 @@ export default function App({ connection }: { connection?: Connection }) {
         />
       </Suspense>
     );
-  if (play && !play.setup) {
+  if (play && (voice.ready || game?.phase === "deciding")) {
     return (
-      <Suspense fallback={<main role="status">Unwrapping…</main>}>
-        <SoloGame
-          back={back}
-          game={play.game}
-          Scene={Scene}
-          live={shared}
-          micOff={voice.failed}
-          listening={voice.status !== "idle" && !voice.failed}
-          practice={() => start(false, true)}
-        />
-      </Suspense>
+      <SoloGame
+        connection={play.shared ? connection : undefined}
+        back={back}
+        game={play.game}
+        Scene={Scene}
+        live={shared}
+        voice={voice}
+        introduced={play.intro === "now" ? introduced : undefined}
+        practice={() => setPlay({ game: newRun(createSampleService()), shared: false })}
+      />
     );
   }
   return (
-    <Start
-      connection={connection}
-      nickname={nickname}
-      live={live}
-      dimensional={!!Scene}
-      setup={!!play?.setup}
-      voice={voice}
-      start={start}
-      rooms={() => setRooms(true)}
-    />
+    <>
+      <Start
+        connection={connection}
+        live={live}
+        dimensional={!!Scene}
+        setup={!!play}
+        voice={{ ...voice, endWarmUp }}
+        start={start}
+        back={back}
+        rooms={() => setRooms(true)}
+      />
+      {connection && saving && !play && (
+        <SaveReturn connection={connection} run={saving} close={() => setSaving(null)} />
+      )}
+    </>
   );
 }

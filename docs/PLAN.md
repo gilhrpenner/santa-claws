@@ -1,5 +1,7 @@
 # Santa Claws: implementation plan (v6)
 
+> Historical design notes. See the [README](../README.md) for the shipped game. Claw Rush replaced Scream-Off, and steering now requires a microphone.
+
 ## Context
 
 Santa Claws is our Build Break week 2 entry: a Christmas claw machine where the claw is Santa in his boxers, steered by yelling. Entries close **Mon Dec 28, 1:59 AM CST** (Sun 11:59 PM PT).
@@ -15,7 +17,7 @@ Two risks come first: whether yelling steers well, and whether several browsers 
 **Scream-Off, 2-4 friends by link.** Everyone pilots once; a two-player match goes round twice.
 1. The pilot has 15 s to line Santa up. Only the pilot can grab. When time runs out he drops wherever he is.
 2. Saboteurs can shove him in any of the four directions.
-3. Screaming drains **breath**, recognised or not.
+3. Each repeated direction adds a shove. Louder words carry Santa farther.
 4. Total sabotage, kicks included, is capped at 80% of the pilot's full force.
 5. A caught prize scores its price for the pilot. On a miss, the saboteur with the most force in the last 5 s takes half the middle price of the nearest present's band. A tie is split; if nobody pushed, nobody scores.
 
@@ -79,16 +81,13 @@ One pure function, 60 ticks a second, used in every browser and in Convex. It re
 | `word(yell, left / right / forward / back / grab)` | The word was recognised |
 | `end(yell)` | Yelling stopped |
 
-- **Charge** is worked out inside the simulation from `hold` until `word`, so it is replayable and cannot be faked separately. It is capped at 1. **Kick = charge x the yell's peak level**, so quiet charging gives a small kick.
-- **The word releases it** as a short kick over 12 ticks. If still yelling, the push continues at the current level.
-- **A yell that ends before its word** keeps its charge for 90 ticks, then fizzles.
-- **Keys** send `hold` while pressed, then `word` and `end` on release.
-- **Breath** drains with level squared while yelling (about 2.5 s at full scream) and refills in 4 s. At zero the yell stops, keeping any charge still waiting for its word.
-- **Lost connection:** a yell ends 1.2 s after that player's last input. A steady scream resends `hold` every 500 ms, so it is only limited by breath.
-- **Late messages** for an ended yell are ignored.
+- **Voice** gives the trolley a 12-tick push for each recognised direction, then it coasts. A normal word covers about a fifth of the distance from the centre to either rail. Shouting increases the push. Repeats carry successive pulse numbers so a replayed packet cannot add a second push.
+- **Keys** send `hold` while pressed, then `word` and `end` on release. The kick uses the accumulated charge (capped at 1) times the peak level.
+- **Lost connection** ends a yell after 1.2 seconds without input. A steady scream resends `hold` every 500 ms.
+- **Late words** can still use the ended yell's peak and charge for 90 ticks.
 - **Force caps** use the combined X/Z magnitude of kicks and pushes. All saboteurs share one budget, even when they push in opposite directions.
 - **Swing** follows the trolley on both axes with a damped pendulum. Plain arithmetic keeps replay deterministic across browsers.
-- **Four walls** rebound the trolley about 2.74 units and cut power into that wall until the shove ends. A full scream cannot park Santa on gold.
+- **Rail bumpers** rebound the trolley and cut power into the wall for the current shove. A fresh voice command can immediately push again.
 - **Grip:** `best * (1 - 0.6 * offset/0.75 - 0.4 * speed/maxSpeed)`, never below 0.05. Offset and speed use both axes. More than 0.75 from the nearest present, in the chute or outside the grid is a miss.
 - **Elf and glowing box** are seeded from the round with integer maths.
 - **Grab:** he drops where he is when the command registers. No rewinding, which would erase other people's shoves.
@@ -116,7 +115,7 @@ A 250 ms key hold moves about one column, 300 ms about one row. A settled catch 
 3. Send a `ForceEndpoint` `T` ms after the start, or when the yell ends if sooner. Choose `T` from 500, 700 and 1,200 ms on Stage 0 clips.
 4. If a yell goes on past `T`: a saboteur's audio becomes silence until it ends. A pilot or solo player keeps streaming into a **grab-only follow-up**, with its own `ForceEndpoint` when the yell ends, so "LEEEEFT... GRAB!" in one breath works.
 5. **Every `ForceEndpoint` has an entry in a queue: yell, grab-only or discard.** All partials and finals go to the oldest entry only, and its final removes it.
-6. The first direction fires immediately. Allow short lead-ins like "go" and "Santa" on command-only phrases. Wait for a final transcript before firing "grab", including a grab after a direction.
+6. Each new direction fires once, including repeats. Allow short lead-ins like "go" and "Santa" on command-only phrases. Wait for a final transcript before firing "grab", including a grab after a direction.
 7. A yell with no word 1.2 s after its `ForceEndpoint` fizzles, but its entry stays as discard until its final arrives.
 8. Each entry is tied to its game turn and socket. Changing turn marks all entries discard.
 9. **Out of step:** on a final with nothing queued, a `turn_order` that skips, or a final over 3 s overdue, mark everything discard and fire no commands until the queue is empty. If that fails, use keys and reconnect between turns.
@@ -184,13 +183,13 @@ About 12 Santa lines and 8 sound effects are generated once and saved in the rep
 | Convex | Rooms, live inputs, pile, results, rate limits | `convex/` |
 | AssemblyAI | Live voice commands for every player | `src/voice/`, `convex/voice.ts` |
 | Sentry | Errors, yell-to-word time, room lag and corrections; never audio or transcripts. **Set up right after scaffolding** | `src/instrument.ts`, `vite.config.ts` |
-| Firecrawl | Finds products, prices and links before launch | `convex/prizeIngest.ts` |
+| Firecrawl | Finds products, prices and links before launch, then refreshes them hourly | `convex/prizeIngest.ts`, `convex/crons.ts` |
 | Anchor Browser | Four cloud browsers play a room on the live site with keys | `tests/rooms.anchor.ts` |
 | Hedra | Santa's voice and sound effects, made once | `scripts/sounds.ts` |
 
 - **Anchor Browser runs Chromium only.** Playwright covers Edge, Firefox and WebKit on this Mac; the user checks real Safari and iPhone. Whether Anchor can draw our 3D scene is unknown, so the room test must also work with a plain 2D view (`?view=flat`). Its free plan allows 5 sessions at once and 5 new ones a minute: reuse them, always delete them afterwards, and use four local Playwright pages if Anchor fails.
 - **Hedra needs prepaid funds.** Use its free price estimate and get the user's yes first.
-- Play makes no Firecrawl, Hedra or LLM calls. Products stay hidden until approved.
+- Play makes no Firecrawl, Hedra or LLM calls. Products stay hidden until a reviewer, or the hourly refresh's own checks, approves them ([details](SOLO.md#hourly-refresh)).
 
 ## Build order
 
@@ -198,7 +197,7 @@ About 12 Santa lines and 8 sound effects are generated once and saved in the rep
 |---|---|---|
 | **0. Scaffold and yell test** | Deployed app with Sentry, then grey-box machine: steering, targets, plunge, retry, keys, sweep mode, yell levels | Page live Sat 10:30 PM; yelling tonight or by Sun 9 AM |
 | **1. Solo** | Full run with recognisable Santa, elf, risk box, 12 real products, mic, keys, touch | Sun 9 AM |
-| **2. Rooms, grey-box** | Two to four players fighting over one Santa, with breath and meters | Sun noon |
+| **2. Rooms, grey-box** | Two to four players fighting over one Santa, with live volume meters | Sun noon |
 | **3. Submit** | Public pile, feed, leaderboard, first iPhone check | Sun 2 PM |
 | **4. Rooms, finished** | Lobby, link, turns, scoring, reconnects | Sun 6 PM |
 | **5. Looks and sound** | Full diorama, snow, unwrap and match-end moments, Santa's voice | Sun 9 PM |
@@ -282,7 +281,7 @@ Keys go through a private prompt and live in Convex environment variables, or lo
 
 ## Verification
 
-- **Simulation:** same log, same result; shuffled arrival gives the same result; every rule in the input table; full-force screaming never wins gold more often than aiming; every slot reachable; breath and the sabotage cap hold for kicks and pushes.
+- **Simulation:** same log, same result; shuffled arrival gives the same result; every rule in the input table; full-force screaming never wins gold more often than aiming; every slot reachable; repeated words add momentum and the sabotage cap holds for kicks and pushes.
 - **Yell matching:** scripted AssemblyAI messages covering changed partials, empty finals, unexpected finals, a final after its yell fizzled, an unexpected final followed by an empty one, quiet speech before a yell, two quick yells, turn change mid-yell, a rejected word, and "LEFT" then "GRAB" both with and without a pause. **Write these tests before the voice code.**
 - **Convex:** two players on one slot; double finish by grab and timer; input after the end; stale input after a dropout; wrong role; repeated keep or risk; oversized solo log; pilot leaves mid-turn; reload at second 12; hidden contents never returned.
 - **Balance:** simulate 10,000 solo rounds, so neither always keeping nor always risking clearly wins; simulate rooms so an equal pilot catches about 40-60%.

@@ -2,26 +2,37 @@ import { Sample } from "./synth";
 
 // All motion loops have integral cycles, or return to silence between pulses.
 // Their pitch and level follow the scene, independently of phase duration.
-export const loops = ["motor", "creak", "charge", "windup", "risk"] as const;
+export const loops = ["motor", "swing", "creak", "charge", "windup", "risk"] as const;
 export type Loop = (typeof loops)[number];
-export type Cue =
-  | "push"
-  | "plunge"
-  | "grab"
-  | "lift"
-  | "carry"
-  | "drop"
-  | "clatter"
-  | "unwrap"
-  | "gold"
-  | "jackpot"
-  | "slip"
-  | "miss"
-  | "coal"
-  | "snatched"
-  | "shove"
-  | "tick"
-  | "winner";
+export const cues = [
+  "push",
+  "plunge",
+  "land",
+  "grab",
+  "lift",
+  "carry",
+  "drop",
+  "clatter",
+  "doorstep",
+  "unwrap",
+  "gold",
+  "jackpot",
+  "slip",
+  "miss",
+  "coal",
+  "snatched",
+  "shove",
+  "tick",
+  "count",
+  "go",
+  "winner",
+  "clack",
+  "thud",
+  "ping",
+  "glass",
+  "rail",
+] as const;
+export type Cue = (typeof cues)[number];
 export type Sound = Loop | Cue;
 
 const sin = (turns: number) => Math.sin(Math.PI * 2 * turns);
@@ -32,17 +43,42 @@ function knock(s: Sample, at: number, f: number, v: number) {
   s.brush(at, 0.072, v, 0.002);
 }
 
+// The hollow plastic of a capsule, a pane in its frame and the steel of the gantry.
+const shell = [[980, 0.4, 0.016], [2150, 1, 0.011], [3480, 0.6, 0.008], [5230, 0.35, 0.005]] as const;
+const pane = [[186, 0.9, 0.09], [412, 0.6, 0.12], [655, 0.35, 0.1], [1290, 0.3, 0.16], [2140, 0.18, 0.12]] as const;
+const steel = [[540, 1, 0.06], [865, 0.7, 0.09], [1422, 0.5, 0.1], [2390, 0.32, 0.07], [3620, 0.18, 0.05]] as const;
+
+function capsule(s: Sample, at: number, v: number, pitch = 1) {
+  s.strike(at, v, shell, pitch);
+  s.brush(at, 0.014, v * 0.9, 0.0008);
+}
+
+/** A few capsules knocking about, closer together and quieter as they settle. */
+function scatter(s: Sample, at: number, count: number, v: number, wide: number) {
+  for (let i = 0; i < count; i++) {
+    const late = 1 - (1 - i / count) ** 1.7;
+    capsule(s, at + wide * late, v * (1 - 0.7 * late), 0.86 + ((i * 5) % 7) * 0.055);
+  }
+}
+
+const seconds: Partial<Record<Sound, number>> = {
+  winner: 2.4, jackpot: 2.2, gold: 1.7, unwrap: 1.2, swing: 2,
+  clack: 0.13, thud: 0.3, ping: 0.4, count: 0.4, go: 0.55, doorstep: 0.6,
+};
+
 export function effect(name: Sound) {
-  const s = new Sample(name === "winner" ? 2.4 : name === "jackpot" || name === "gold" ? 1.6 : 1);
+  const s = new Sample(seconds[name] ?? 1);
   switch (name) {
     case "motor":
-      s.add(
-        0,
-        1,
-        (t) =>
-          (0.041 * sin(157 * t) + 0.016 * sin(314 * t) + 0.006 * sin(631 * t)) *
-          (0.85 + 0.15 * sin(23 * t)),
-      );
+      s.add(0, 1, (t) => {
+        // A small electric motor turning a chain.
+        const hum = 0.036 * sin(157 * t) + 0.02 * sin(314 * t) + 0.011 * sin(471 * t) + 0.007 * sin(942 * t);
+        const link = Math.max(0, sin(23 * t)) ** 8;
+        return hum * (0.8 + 0.2 * sin(23 * t)) + 0.012 * link * sin(1770 * t);
+      });
+      break;
+    case "swing":
+      s.air(170, 980, 0.085);
       break;
     case "creak":
       for (let i = 0; i < 6; i++) {
@@ -72,9 +108,16 @@ export function effect(name: Sound) {
       s.tone(0, 0.31, 265, 0.09, 670, 0.045);
       break;
     case "plunge":
-      s.tone(0, 0.14, 550, 0.065, 870);
-      s.tone(0.064, 0.47, 920, 0.12, 148, 0.072);
-      s.brush(0.05, 0.45, 0.13, 0.12);
+      s.tone(0, 0.14, 550, 0.055, 870);
+      s.tone(0.064, 0.47, 920, 0.1, 148, 0.072);
+      s.brush(0.05, 0.5, 0.17, 0.14);
+      // The ratchet pays out the cable.
+      for (let i = 0; i < 9; i++) s.strike(0.05 + 0.4 * (i / 9) ** 0.8, 0.045, steel, 1.5 - i * 0.05);
+      break;
+    case "land":
+      s.tone(0, 0.2, 132, 0.27, 58, 0.003);
+      s.brush(0, 0.14, 0.2, 0.004);
+      scatter(s, 0.006, 8, 0.12, 0.34);
       break;
     case "grab":
       // Left mitten, right mitten, then the bobble.
@@ -82,6 +125,8 @@ export function effect(name: Sound) {
       knock(s, 0.026, 485, 0.12);
       knock(s, 0.068, 252, 0.16);
       s.bell(0.075, 81, 0.058, 0.32);
+      capsule(s, 0.028, 0.13, 0.9);
+      capsule(s, 0.07, 0.1, 1.06);
       break;
     case "lift":
       s.tone(0, 0.57, 196, 0.095, 590, 0.066);
@@ -95,31 +140,49 @@ export function effect(name: Sound) {
       });
       break;
     case "drop":
-      s.tone(0, 0.33, 625, 0.105, 168, 0.044);
-      s.brush(0.02, 0.28, 0.1);
+      s.tone(0, 0.36, 625, 0.095, 150, 0.03);
+      s.brush(0.02, 0.32, 0.12, 0.05);
+      capsule(s, 0.24, 0.08, 1.1);
       break;
     case "clatter":
-      knock(s, 0, 225, 0.17);
-      knock(s, 0.085, 395, 0.106);
-      knock(s, 0.19, 292, 0.088);
-      knock(s, 0.255, 395, 0.052);
-      s.bell(0.035, 76, 0.048, 0.46);
+      // Down the chute: a hollow box with a capsule rattling through it.
+      [0, 0.085, 0.16, 0.222, 0.272, 0.312].forEach((at, i) => {
+        capsule(s, at, 0.17 * 0.8 ** i, 0.92 + (i % 3) * 0.08);
+        s.tone(at, 0.11, 196 + 22 * (i % 2), 0.13 * 0.78 ** i, 142, 0.002);
+      });
+      s.bell(0.035, 76, 0.045, 0.46);
+      break;
+    case "doorstep":
+      s.tone(0, 0.18, 118, 0.2, 60, 0.004);
+      s.brush(0, 0.38, 0.22, 0.012);
       break;
     case "unwrap":
     case "gold":
     case "jackpot": {
       const count = name === "unwrap" ? 3 : name === "gold" ? 5 : 8;
-      s.brush(0, 0.18, 0.17);
+      // The latch pops and both halves ring.
+      s.tone(0, 0.07, 340, 0.15, 1150, 0.002);
+      capsule(s, 0.012, 0.15, 0.82);
+      capsule(s, 0.052, 0.1, 1.12);
+      s.brush(0, 0.2, 0.15);
+      const last = 0.05 + 0.082 * (count - 1);
       [69, 73, 78, 81, 85, 81, 85, 86].slice(0, count).forEach((note, i) => {
-        s.bell(0.082 * i, note, 0.096, 0.78);
-        if (i === count - 1) s.bell(0.082 * i, note - 12, 0.07, 0.82);
+        s.bell(0.05 + 0.082 * i, note, 0.09, 0.78);
+        if (i === count - 1) s.bell(0.05 + 0.082 * i, note - 12, 0.07, 0.82);
       });
+      if (name !== "unwrap") for (const note of [66, 69, 74]) s.bell(last, note, 0.04, 1);
+      // Gold dust, and for the jackpot a tray full of it.
+      const dust = name === "jackpot" ? 22 : name === "gold" ? 9 : 4;
+      for (let i = 0; i < dust; i++)
+        s.bell(last + 0.06 + i * 0.045, 93 + ((i * 7) % 12), 0.021 * (1 - i / dust / 1.4), 0.3);
+      if (name === "jackpot")
+        for (let i = 0; i < 14; i++) s.strike(last + 0.1 + i * 0.058, 0.03 * (1 - i / 20), steel, 2.1 + ((i * 3) % 5) * 0.14);
       break;
     }
     case "slip":
       s.tone(0, 0.21, 690, 0.089, 1080);
       s.tone(0.075, 0.48, 820, 0.12, 125, 0.032);
-      knock(s, 0.34, 214, 0.093);
+      s.brush(0.02, 0.12, 0.13, 0.03);
       break;
     case "miss":
       s.tone(0, 0.31, 440, 0.11, 418);
@@ -142,6 +205,41 @@ export function effect(name: Sound) {
       break;
     case "tick":
       knock(s, 0, 815, 0.072);
+      break;
+    case "count":
+      // Under the announcer: a small bell and a wooden tap.
+      knock(s, 0, 620, 0.06);
+      s.bell(0, 81, 0.05, 0.36);
+      break;
+    case "go":
+      knock(s, 0, 780, 0.07);
+      [81, 85, 88].forEach((note, i) => s.bell(i * 0.045, note, 0.05, 0.4));
+      break;
+    case "clack":
+      capsule(s, 0, 0.3);
+      break;
+    case "thud":
+      s.tone(0, 0.16, 158, 0.27, 74, 0.002);
+      s.brush(0, 0.06, 0.15, 0.002);
+      capsule(s, 0, 0.14, 0.78);
+      s.tone(0.006, 0.09, 390, 0.08, 230, 0.001);
+      break;
+    case "ping":
+      s.strike(0, 0.12, [[1420, 1, 0.045], [2310, 0.6, 0.035], [3890, 0.35, 0.022], [5600, 0.2, 0.013]]);
+      capsule(s, 0, 0.12, 0.95);
+      break;
+    case "glass":
+      // Santa's padding, then the whole pane shaking in its frame.
+      s.tone(0, 0.22, 128, 0.32, 56, 0.003);
+      s.brush(0, 0.17, 0.3, 0.004);
+      [0.006, 0.071, 0.122, 0.163, 0.196].forEach((at, i) => s.strike(at, 0.17 * 0.55 ** i, pane, 1 + i * 0.03));
+      for (let i = 0; i < 7; i++) s.bell(0.08 + i * 0.055, 95 + ((i * 5) % 9), 0.013 * (1 - i / 9), 0.2);
+      break;
+    case "rail":
+      s.tone(0, 0.17, 104, 0.26, 52, 0.002);
+      s.strike(0, 0.19, steel);
+      s.strike(0.052, 0.09, steel, 1.12);
+      for (let i = 0; i < 6; i++) s.strike(0.11 + i * 0.05, 0.036 * (1 - i / 7), steel, 1.7 + (i % 3) * 0.2);
       break;
     case "winner":
       [66, 69, 76, 74, 78, 81, 78, 86].forEach((note, i) => {

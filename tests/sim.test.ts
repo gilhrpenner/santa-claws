@@ -15,7 +15,6 @@ import {
   replay,
   step,
   evaluateLanding,
-  rollCatch,
   sceneFields,
 } from "../shared/sim";
 
@@ -51,7 +50,7 @@ test("a held key charges in place, then kicks for exactly twelve ticks on releas
   expect(start).toEqual(practice());
 });
 
-test("a pending word uses that yell's peak and charge, even during a new yell, once only", () => {
+test("a pending word uses that yell's peak, even during a new yell, once only", () => {
   const log = inputs([
     [0, hold(1, 0.5)],
     [27, hold(1, 0.25)],
@@ -62,28 +61,74 @@ test("a pending word uses that yell's peak and charge, even during a new yell, o
     [143, right()],
     [144, right()],
   ]);
-  expect(runToTick(practice(), 144, log).players[0].forceX).toBeCloseTo(0.140625);
-  expect(runToTick(practice(), 145, log).players[0].forceX).toBeCloseTo(0.140625);
+  expect(runToTick(practice(), 144, log).players[0].forceX).toBeCloseTo(0.08);
+  expect(runToTick(practice(), 145, log).players[0].forceX).toBeCloseTo(0.08);
   expect(runToTick(practice(), 145, [...log.slice(0, -2), log.at(-1)!]).players[0].forceX).toBe(0);
 });
 
-test("steady holds drain breath even without a word, and exhaustion saves the charge", () => {
-  const log = inputs([0, 30, 60, 90, 120, 150].map((tick) => [tick, hold()]));
-  const tired = runToTick(practice(), 150, log);
-  expect(tired.players[0].breath).toBe(0);
-  expect(tired.players[0].held).toBe(false);
-  expect(
-    runToTick(
-      tired,
-      151,
-      inputs([
-        [150, hold()],
-        [150, right()],
-      ]),
-    ).players[0].forceX,
-  ).toBe(1);
-  expect(runToTick(tired, 390, log).players[0].breath).toBe(1);
-  expect(runToTick(practice(), 60, inputs([[0, hold(1, 0.5)]])).players[0].breath).toBeCloseTo(0.9);
+test("a sustained full-volume yell keeps accepting new words throughout the turn", () => {
+  const events: [number, YellEvent][] = [];
+  for (let pulse = 0; pulse < 39; pulse++) {
+    const tick = pulse * 30;
+    const word = pulse % 2 ? "left" : "right";
+    events.push([tick, hold()], [tick, { kind: "word", word, yell: 1, pulse }]);
+  }
+  const log = inputs(events);
+  let s = practice();
+  for (let pulse = 0; pulse < 39; pulse++) {
+    s = runToTick(s, pulse * 30 + 1, log);
+    expect(s.players[0].held).toBe(true);
+    expect(s.players[0].forceX).toBeCloseTo(pulse % 2 ? -0.325 : 0.325);
+  }
+  expect(s).toEqual(runToTick(practice(), s.tick, log));
+});
+
+test("a louder word builds more momentum and coasts farther after release", () => {
+  function push(level: number) {
+    const log = inputs([[0, hold(1, level)], [0, right()], [0, end()]]);
+    return runToTick(practice(), 12, log);
+  }
+  const normal = push(0.6);
+  const loud = push(1);
+  expect(loud.velocityX).toBeGreaterThan(3 * normal.velocityX);
+  expect(loud.trolleyX).toBeGreaterThan(3 * normal.trolleyX);
+  const coast = runToTick(loud, 30);
+  expect(coast.players[0].forceX).toBe(0);
+  expect(coast.velocityX).toBeGreaterThan(0);
+  expect(coast.trolleyX).toBeGreaterThan(loud.trolleyX);
+  expect(runToTick(normal, 240).trolleyX).toBeCloseTo(0.875, 2);
+  expect(runToTick(loud, 240).trolleyX).toBeCloseTo(2.73, 2);
+});
+
+test("rising vowel levels deliver the same total push as a peak known at recognition", () => {
+  const log = inputs([[0, hold(1, 0.2)], [0, right()], [4, hold(1, 0.8)], [7, hold()]]);
+  const checkpoint = runToTick(practice(), 5, log);
+  const copy = structuredClone(checkpoint);
+  const full = runToTick(practice(), 240, inputs([[0, hold()], [0, right()]]));
+  expect(runToTick(checkpoint, 240, log).trolleyX).toBeCloseTo(full.trolleyX, 4);
+  expect(checkpoint).toEqual(copy);
+});
+
+test("a soft repeat after a shout uses its own level, even in the same yell", () => {
+  const log = inputs([
+    [0, hold()],
+    [0, right()],
+    [16, hold(1, 0.4)],
+    [17, { kind: "word", word: "right", yell: 1, pulse: 1 }],
+  ]);
+  const quiet = runToTick(practice(), 1, inputs([[0, hold(1, 0.4)], [0, right()]]));
+  const repeat = runToTick(practice(), 18, log);
+  expect(repeat.players[0].forceX).toBeCloseTo(quiet.players[0].forceX);
+  expect(repeat.velocityX).toBeGreaterThan(runToTick(practice(), 18, log.slice(0, -1)).velocityX);
+});
+
+test("a repeat can push again immediately after the previous call hits the bumper", () => {
+  const log = inputs([[0, hold()], [0, right()]]);
+  const hit = runToTick({ ...practice(), trolleyX: 4.499 }, 1, log);
+  expect(hit.bumperX).toBe(1);
+  const coast = step(hit);
+  const repeat = step(hit, inputs([[1, { kind: "word", word: "right", yell: 1, pulse: 1 }]]));
+  expect(repeat.trolleyX).toBeGreaterThan(coast.trolleyX);
 });
 
 test("a lost yell times out after 1.2 seconds, ignores stale holds, and can still be recognised", () => {
@@ -94,11 +139,10 @@ test("a lost yell times out after 1.2 seconds, ignores stale holds, and can stil
   ]);
   const lost = runToTick(practice(), 73, log);
   expect(lost.players[0].held).toBe(false);
-  expect(lost.players[0].breath).toBeGreaterThan(0.52);
-  expect(runToTick(lost, 74, log).players[0].forceX).toBe(1);
+  expect(runToTick(lost, 74, log).players[0].forceX).toBeCloseTo(0.325);
 });
 
-test("a held word pushes after its kick, ignores changed direction and permits a follow-up grab", () => {
+test("a held word coasts after its kick, ignores changed direction and permits a follow-up grab", () => {
   const log = inputs([
     [0, hold()],
     [20, right()],
@@ -107,7 +151,8 @@ test("a held word pushes after its kick, ignores changed direction and permits a
     [35, grab()],
   ]);
   const before = runToTick(practice(), 35, log);
-  expect(before.players[0].forceX).toBe(0.5);
+  expect(before.players[0].forceX).toBe(0);
+  expect(before.velocityX).toBeGreaterThan(0);
   const after = runToTick(before, 900, log);
   expect(after.grabbed).toBe(true);
   expect(after.tick).toBe(36);
@@ -151,7 +196,7 @@ test("in rooms, keys including their kicks top out at 70%, and all sabotage shar
       56,
       log.filter((i) => i.player === 3),
     ).sabotageX,
-  ).toBe(0.8);
+  ).toBeCloseTo(0.65);
 });
 
 test("arrival order, stepping and rewind all converge, only the pilot can grab", () => {
@@ -205,16 +250,23 @@ test.each([5, 8, 15, 20] as const)("auto-grab at %i seconds", (seconds) => {
   expect(s.tick).toBe(seconds * 60);
 });
 
-test("grip uses radial offset and combined speed, misses the chute and outside the grid", () => {
+test("contact, shell load and swing momentum determine the catch without a roll", () => {
   const s = practice();
-  expect(evaluateLanding(s)).toMatchObject({ slot: 7, grip: 0.9, landingX: 0, landingZ: 0 });
-  expect(evaluateLanding({ ...s, trolleyX: -3.4 }).grip).toBe(0.75);
-  const gold = { ...s, trolleyX: 3.4, trolleyZ: -2.1 };
-  expect(rollCatch(gold, 0.549)).toBe(true);
-  expect(rollCatch(gold, 0.55)).toBe(false);
-  const moving = { ...s, trolleyX: 0.225, trolleyZ: -0.3, velocityX: 5, velocityZ: -12 };
-  expect(evaluateLanding(moving).grip).toBeCloseTo(0.45);
-  expect(evaluateLanding({ ...s, trolleyZ: 0.75, velocityZ: 26 }).grip).toBe(0.05);
+  expect(evaluateLanding(s)).toMatchObject({ slot: 7, status: "caught", landingX: 0, landingZ: 0 });
+  expect(evaluateLanding(s, SLOTS.map((_, index) => index !== 7))).toMatchObject({
+    slot: null, status: "miss", grip: 0, slipAt: null,
+  });
+  const edge = evaluateLanding({ ...s, trolleyX: 0.6 });
+  expect(edge.status).toBe("slipped");
+  expect(edge.slipAt).toBeGreaterThan(1200);
+  expect(evaluateLanding({...s, seed: 0xffffffff, trolleyX: 0.6})).toEqual(edge);
+  expect(evaluateLanding({...s, velocityX: 24, trolleyX: -0.4})).toMatchObject({
+    landingX: 0, slot: null, status: "miss",
+  });
+  const aimed = {...s, trolleyX: -0.6, trolleyZ: -2.1};
+  expect(evaluateLanding(aimed).status).toBe("slipped");
+  expect(evaluateLanding(aimed, SLOTS.map((_, i) => i === 2)).status).toBe("caught");
+  expect(evaluateLanding({ ...s, trolleyZ: 0.75, velocityZ: 26 }).status).toBe("miss");
   for (const [x, z] of [
     [0.55, 0.55],
     [0, -2.9],
@@ -273,7 +325,7 @@ test("elf winds up then shoves and a seeded glowing box slides without an elf", 
   expect(later.jackpotZ).toBe(0);
   expect(evaluateLanding({ ...risk, jackpotX: 4, trolleyX: 4.6 }).grip).toBe(0);
   expect(evaluateLanding({ ...later, trolleyX: later.jackpotX, trolleyZ: 1 }).grip).toBe(0);
-  expect(evaluateLanding({ ...later, trolleyX: later.jackpotX }).grip).toBe(0.6);
+  expect(evaluateLanding({ ...later, trolleyX: later.jackpotX }).status).toBe("caught");
   expect(replay({ seed: 42, mode: "risk" }, []).tick).toBe(480);
   expect(
     runToTick(
@@ -290,7 +342,7 @@ test("elf winds up then shoves and a seeded glowing box slides without an elf", 
 const directions: Direction[] = ["left", "right", "forward", "back"];
 
 test.each(directions)(
-  "a full %s shove from every slot rebounds, even under sustained force",
+  "repeated %s calls or a charged key rebound from every slot",
   (word) => {
     const horizontal = word === "right" || word === "left";
     const sign = word === "right" || word === "back" ? 1 : -1;
@@ -302,7 +354,10 @@ test.each(directions)(
           [60, hold()],
           [75, { kind: "word", word, yell: 1 }],
         ];
-        if (held) events.push([90, hold()], [120, hold()]);
+        if (held) {
+          for (let pulse = 1; pulse <= 5; pulse++)
+            events.push([75 + 14 * pulse, { kind: "word", word, yell: 1, pulse }]);
+        }
         else events.push([75, end()]);
         const log = inputs(events, 0, held ? "voice" : "keys");
         const start = { ...practice(), trolleyX: x, trolleyZ: z };
@@ -318,12 +373,11 @@ test.each(directions)(
         }
         expect(hit).toBe(true);
         const final = runToTick(s, 360, log);
-        expect((horizontal ? final.trolleyX : final.trolleyZ) * sign).toBeCloseTo(
-          horizontal ? 1.76 : 0.26,
-          1,
-        );
-        const { slot } = evaluateLanding(final);
-        if (slot !== null) expect(SLOTS[slot].tier).not.toBe(3);
+        const resting = (horizontal ? final.trolleyX : final.trolleyZ) * sign;
+        if (held) {
+          expect(resting).toBeGreaterThan(horizontal ? 2.7 : 1.2);
+          expect(resting).toBeLessThan(horizontal ? 4.5 : 3);
+        } else expect(resting).toBeCloseTo(horizontal ? 1.76 : 0.26, 1);
         expect(final).toEqual(runToTick(start, 360, log));
       }
     }
@@ -331,12 +385,12 @@ test.each(directions)(
 );
 
 test("every slot is reachable with aimed nudges, including diagonal rows", () => {
-  for (const [i, { tier }] of SLOTS.entries()) {
-    const log = aim(i).grab();
+  for (const i of SLOTS.keys()) {
+    const log = aim(i, { seed: i }).grab();
     const s = replay({ seed: i }, log);
     const landing = evaluateLanding(s);
     expect(landing.slot).toBe(i);
-    expect(landing.grip).toBeGreaterThan([0, 0.8, 0.65, 0.48][tier]);
+    expect(landing.status).toBe("caught");
     const checkpoint = runToTick(initialState({ seed: i }), 33, log);
     expect(runToTick(checkpoint, 1200, log)).toEqual(s);
   }
@@ -345,7 +399,7 @@ test("every slot is reachable with aimed nudges, including diagonal rows", () =>
 test("full-force spam into each corner fares worse than aiming for gold", () => {
   for (const [slot, { x, z, tier }] of SLOTS.entries()) {
     if (tier !== 3) continue;
-    const aimed = evaluateLanding(replay({ seed: 1 }, aim(slot).grab())).grip;
+    const aimed = evaluateLanding(replay({ seed: 1 }, aim(slot, { seed: 1 }).grab())).grip;
     const log = [0, 180, 360, 540, 720, 900].flatMap((start, yell) => {
       const word = yell % 2 ? (z < 0 ? "forward" : "back") : x < 0 ? "left" : "right";
       return inputs([

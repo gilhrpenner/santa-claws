@@ -3,19 +3,24 @@ import rateLimiter from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
-import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
-import type { YellEvent } from "../shared/contract";
-import { BUCKETS, COUNTDOWN_MS, DISPLAY_MS, FLIGHT_MS, TURN_MS, unpack } from "../shared/room";
 import { pile } from "../convex/slots";
+import type { Input } from "../shared/contract";
+import { isPileSeed } from "../shared/pile";
+import {
+  firstStart,
+  nextStart,
+  RACE_CONTESTED_SLIP_AT,
+  RACE_COUNTDOWN_MS,
+  RACE_LATE_MS,
+  RACE_MS,
+  RACE_SETTLE_MS,
+  replayAttempt,
+} from "../shared/race";
+import { drive } from "./raceAim";
 
 const modules = import.meta.glob("../convex/**/*.{ts,js}");
 const key = (p: number) => ({ playerKey: String(p + 1).repeat(64) });
-const hold = (yell = 1, level = 1): YellEvent => ({ kind: "hold", yell, level });
-const end = (yell = 1): YellEvent => ({ kind: "end", yell });
-const right = (yell = 1): YellEvent => ({ kind: "word", word: "right", yell });
-const grab = (yell = 1): YellEvent => ({ kind: "word", word: "grab", yell });
-const unwrapMs = FLIGHT_MS + DISPLAY_MS;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -26,42 +31,59 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup(count = 2) {
+async function setup(count = 2, filling?: number) {
   const t = convexTest(schema, modules);
   rateLimiter.register(t);
   await t.mutation(internal.slots.seedSamples);
   for (let i = 0; i < 5; i++) await t.mutation(api.players.join, key(i));
   const roomId = await t.mutation(api.rooms.create, key(0));
+  await t.run((ctx) => ctx.db.patch("rooms", roomId, { pile: filling }));
   const args = (p = 0) => ({ roomId, ...key(p) });
   const live = (p = 0) => t.query(api.rooms.live, args(p));
+  const race = async (p = 0) => (await live(p))!.race!;
   const code = (await live())!.code;
   const join = (p: number) => t.mutation(api.rooms.join, { ...key(p), code: code.toLowerCase() });
   const leave = (p: number) => t.mutation(api.rooms.leave, args(p));
   const ready = (p: number) => t.mutation(api.rooms.ready, { ...args(p), ready: true });
   const beat = (p: number) => t.mutation(api.rooms.heartbeat, args(p));
-  // Frozen-time Convex transactions can round up by 1 ms after a commit.
   const advance = async (ms: number) => {
     await vi.advanceTimersByTimeAsync(ms);
     await t.finishInProgressScheduledFunctions();
   };
+  /** Moves the clock to this long after the starting whistle. */
+  const at = async (ms: number) => advance((await race(1)).startsAt + ms - Date.now());
+  const atTick = (tick: number) => at(Math.ceil((tick * 1000) / 60));
   for (let i = 1; i < count; i++) await join(i);
   const start = async () => {
     for (let i = 0; i < count; i++) await ready(i);
     await t.mutation(api.rooms.start, args());
-    return (await live())!.turn!.id;
+    return race();
   };
-  const push = (turnId: Id<"turns">, p: number, seq: number, event: YellEvent, age = 0) =>
-    t.mutation(api.roomInputs.push, {
-      turnId,
+  const grab = async (
+    p: number,
+    log: Input[],
+    more: { attempt?: number; generations?: number[] } = {},
+  ) => {
+    const { id, mine, slots } = await race(p);
+    return t.mutation(api.races.grab, {
       ...key(p),
-      seq,
-      event,
-      at: Date.now() - age,
-      control: "voice",
+      raceId: id,
+      attempt: mine.attempt,
+      generations: slots.map((s) => s.generation),
+      log,
+      ...more,
     });
-  const bucket = (turnId: Id<"turns">, p = 0, bucket = 0) =>
-    t.query(api.roomInputs.bucket, { turnId, ...key(p), bucket });
-  return { t, live, args, roomId, code, join, leave, ready, start, advance, push, bucket, beat };
+  };
+  /** Steers to a ball and grabs it as soon as the clock allows. */
+  const fetch = async (p: number, slot: number, from?: number) => {
+    const { mine, pile } = await race(p);
+    const log = drive(mine.start, slot, pile, from);
+    await atTick(log.at(-1)!.tick);
+    return grab(p, log);
+  };
+  return {
+    t, live, race, args, roomId, code, join, leave, ready, start, advance, at, atTick, grab, fetch, beat,
+  };
 }
 
 test("two to four seats, ready and host checks, stable colours and lobby handoff", async () => {
@@ -85,137 +107,229 @@ test("two to four seats, ready and host checks, stable colours and lobby handoff
   await expect(join(2)).rejects.toThrow(/not found/);
 });
 
-test.each([2, 3, 4])(
-  "%i seats rotate equally, settle once, rematch resets scores",
-  async (count) => {
-    const { t, live, start, push, args, advance, join, beat } = await setup(count);
-    await start();
-    await expect(join(4)).rejects.toThrow(/already started/);
-    const order = count === 2 ? [0, 1, 0, 1] : Array.from({ length: count }, (_, i) => i);
-    for (const pilot of order) {
-      const turn = (await live())!.turn!;
-      expect(turn.order).toEqual([
-        pilot,
-        ...Array.from({ length: count }, (_, i) => i).filter((i) => i !== pilot),
-      ]);
-      await advance(COUNTDOWN_MS + 3);
-      for (let i = 0; i < count; i++) await beat(i);
-      expect(await push(turn.id, pilot, 1, hold())).toBe("ok");
-      expect(await push(turn.id, pilot, 2, grab())).toBe("ok");
-      await advance(unwrapMs + 3);
-      const scores = (await live())!.seats.map((s) => s.score);
-      await t.mutation(internal.roomInputs.timeout, { turnId: turn.id });
-      await t.mutation(internal.roomInputs.reveal, { turnId: turn.id });
-      expect((await live())!.seats.map((s) => s.score)).toEqual(scores);
-      await advance(2000);
-    }
-    expect((await live())!.status).toBe("finished");
-    await expect(t.mutation(api.rooms.rematch, args(1))).rejects.toThrow();
-    await t.mutation(api.rooms.rematch, args());
-    expect((await live())!.seats.every((s) => !s.ready && !s.score)).toBe(true);
-    expect((await live())!.status).toBe("lobby");
-  },
-);
+const secrets = /prize|cents|sourceUrl|secret|Sample ·/;
+/** A grab with no steering, straight down from where he hangs. */
+const dive = (tick: number): Input[] => [
+  { kind: "hold", yell: 1, level: 1, player: 0, seq: 0, tick, control: "keys" },
+  { kind: "word", word: "grab", yell: 1, player: 0, seq: 1, tick, control: "keys" },
+];
 
-test("no impersonation, pilot-only grab, server ticks, stale and duplicate rejection, old words", async () => {
-  const { t, live, start, push, advance, bucket } = await setup();
-  const id = await start();
-  expect(await push(id, 0, 0, hold())).toBe("early");
-  await advance(COUNTDOWN_MS + 3);
+test.each([2, 3, 4])("%i players race at once, then see one result and can rematch", async (count) => {
+  const { t, live, race, args, join, start, at, advance, fetch } = await setup(count, 77);
+  const { startsAt, endsAt, finishesAt } = await start();
+  // Frozen-time Convex transactions can round up by 1 ms after a commit.
+  expect(Math.abs(startsAt - Date.now() - RACE_COUNTDOWN_MS)).toBeLessThanOrEqual(1);
+  expect(endsAt - startsAt).toBe(RACE_MS);
+  await expect(join(4)).rejects.toThrow(/already started/);
+  await expect(t.mutation(api.rooms.rematch, args())).rejects.toThrow();
+  for (let p = 0; p < count; p++) {
+    const theirs = await race(p);
+    expect(theirs.mine.start).toEqual(firstStart(77));
+    expect([theirs.pile, theirs.players.length]).toEqual([77, count]);
+    expect(await fetch(p, 5 + p, 500 + 20 * p)).toBe("ok");
+    expect((await race(p)).mine.last).toMatchObject({ outcome: "caught", slot: 5 + p });
+  }
+  await at(RACE_MS + RACE_SETTLE_MS - 5);
+  expect((await live())!.status).toBe("playing");
+  expect(JSON.stringify(await live())).not.toMatch(secrets);
+  await advance(10);
+  expect(Date.now()).toBeGreaterThanOrEqual(finishesAt);
+  const room = (await live())!;
+  expect(room.status).toBe("finished");
+  const results = room.race!.results!;
+  expect(results).toHaveLength(count);
+  for (let p = 0; p < count; p++) {
+    expect((await race(p)).results).toEqual(results);
+    const own = results.find((r) => r.seat === p)!;
+    expect(own.prizes.map((x) => x.slot)).toEqual([5 + p]);
+    expect(own.prizes[0].prize.name).toMatch(/Sample/);
+    expect(room.seats[p].score).toBe(own.cents);
+  }
+  await expect(t.mutation(api.rooms.rematch, args(1))).rejects.toThrow();
+  await t.mutation(api.rooms.rematch, args());
+  const again = (await live(1))!;
+  expect(again).toMatchObject({ status: "lobby", race: null });
+  expect(again.seats.every((s) => !s.ready && !s.score)).toBe(true);
+  expect(isPileSeed(again.pile!) && again.pile !== 77).toBe(true);
+  expect(await t.run((ctx) => ctx.db.query("races").first())).toBeNull();
+});
+
+test("one ball goes to the first grab received and everyone else slips", async () => {
+  const { race, start, atTick, grab } = await setup(3, 77);
+  await start();
+  const before = await race();
+  const generations = before.slots.map((s) => s.generation);
+  const log = drive(before.mine.start, 6, 77);
+  await atTick(log.at(-1)!.tick);
+  const replies = await Promise.all([2, 0, 1].map((p) => grab(p, log, { generations })));
+  expect(replies).toEqual(["ok", "ok", "ok"]);
+  const views = await Promise.all([0, 1, 2].map(race));
+  expect(views.map((r) => r.mine.last!.outcome).sort()).toEqual(["caught", "slipped", "slipped"]);
+  for (const { mine, players } of views) {
+    expect(mine.last!.slot).toBe(6);
+    expect(mine.last!.contested).toBe(mine.last!.outcome === "slipped");
+    if (mine.last!.contested) expect(mine.last!.slipAt).toBe(RACE_CONTESTED_SLIP_AT);
+    expect(players).toEqual(views[0].players);
+  }
+  expect(views[0].players.flatMap((p) => p.collected)).toEqual([6]);
+  expect(views[0].slots[6]).toEqual({ filled: false, generation: generations[6] + 1 });
+});
+
+test("different balls go to different players at the same moment", async () => {
+  const { race, start, atTick, grab } = await setup(2, 77);
+  const { mine } = await start();
+  const logs = [6, 8].map((slot) => drive(mine.start, slot, 77, 300));
+  await atTick(300);
+  await Promise.all(logs.map((log, p) => grab(p, log)));
+  expect((await race()).players.map((p) => p.collected)).toEqual([[6], [8]]);
+});
+
+test("an empty stand misses, then refills after three seconds as a new generation", async () => {
+  const { race, start, at, fetch, atTick, grab } = await setup(2, 77);
+  const { slots, mine } = await start();
+  const { generation } = slots[7];
+  await fetch(0, 7, 200);
+  await atTick(300);
+  // Player 1 could already see the gap.
+  await grab(1, drive(mine.start, 7, 77, 300));
+  expect((await race(1)).mine.last).toMatchObject({ outcome: "miss", contested: false, slot: null });
+  await at((200 * 1000) / 60 + 2950);
+  expect((await race()).slots[7]).toEqual({ filled: false, generation: generation + 1 });
+  await at((200 * 1000) / 60 + 3050);
+  expect((await race()).slots[7]).toEqual({ filled: true, generation: generation + 1 });
+  // He missed, so he is still hanging over it.
+  await atTick(420);
+  expect(await grab(1, dive(420))).toBe("ok");
+  expect((await race()).players[1].collected).toEqual([7]);
+});
+
+test("a player grabs again and again, and both sides agree where each attempt starts", async () => {
+  const { race, start, atTick, grab } = await setup(2, 77);
+  let { mine } = await start();
+  for (const slot of [10, 6, 11, 7, 10]) {
+    const log = drive(mine.start, slot, 77);
+    const state = replayAttempt(mine.start, log, 77)!;
+    await atTick(log.at(-1)!.tick);
+    expect(await grab(0, log)).toBe("ok");
+    const after = (await race()).mine;
+    expect(after.attempt).toBe(mine.attempt + 1);
+    expect(after.last).toMatchObject({ outcome: "caught", slot, x: state.trolleyX });
+    expect(after.start).toEqual(nextStart(after.last!, state));
+    expect(after.start.tick).toBe(log.at(-1)!.tick + 120);
+    mine = after;
+  }
+  expect((await race(1)).players[0].collected).toEqual([10, 6, 11, 7, 10]);
+  expect((await race(1)).mine).toMatchObject({ attempt: 0, last: null });
+});
+
+test("a pre-buzzer grab can finish in flight, with a short allowance for delivery", async () => {
+  const { live, race, start, at, grab, advance } = await setup(2);
+  await start();
+  await at(RACE_MS + 110);
+  expect(await grab(0, dive(1799))).toBe("ok");
+  expect(await grab(1, dive(1800))).toBe("invalid");
+  await at(RACE_MS + 250);
+  expect(await grab(1, dive(1799))).toBe("closed");
+  expect((await race()).results).toBeNull();
+  await advance(RACE_SETTLE_MS + 5);
+  expect((await live())!.status).toBe("finished");
+  expect((await race()).results!.map((r) => [r.seat, r.balls, r.winner])).toEqual([
+    [0, 1, true],
+    [1, 0, false],
+  ]);
+});
+
+test("refuses impersonators, bad clocks, replays and claims", async () => {
+  const { t, live, race, start, at, atTick, grab } = await setup(2);
+  const { id } = await start();
+  const generations = Array<number>(13).fill(1);
+  const raw = (p: number, log: Input[]) =>
+    t.mutation(api.races.grab, { ...key(p), raceId: id, attempt: 0, generations, log });
+  expect(await grab(0, dive(0))).toBe("early");
   expect(await live(3)).toBeNull();
-  expect(await push(id, 3, 0, hold())).toBe("role");
+  await atTick(300);
+  expect(await raw(3, dive(300))).toBe("role");
+  expect(await grab(0, dive(330))).toBe("early");
+  await at(5000 + RACE_LATE_MS + 10);
+  expect(await grab(0, dive(300))).toBe("stale");
+  await atTick(400);
+  expect(await grab(0, dive(400), { attempt: 1 })).toBe("sequence");
+  expect(await grab(0, dive(400), { generations: [1] })).toBe("invalid");
+  for (const log of [
+    [],
+    dive(400).slice(1),
+    dive(400).reverse(),
+    dive(400).map((i) => ({ ...i, player: 1 })),
+    dive(400).map((i) => ({ ...i, tick: 400.5 })),
+    [...dive(390), ...dive(400).map((i) => ({ ...i, seq: i.seq + 2 }))],
+    dive(400).map((i) => (i.kind === "hold" ? { ...i, level: 2 } : i)),
+  ])
+    expect(await grab(0, log)).toBe("invalid");
   await expect(
-    t.mutation(api.turns.finishSolo, { ...key(0), turnId: id, log: [] }),
-  ).rejects.toThrow();
-  await expect(
-    t.mutation(api.roomInputs.push, {
-      ...key(1),
-      turnId: id,
-      seq: 1,
-      event: hold(),
-      at: Date.now(),
-      control: "voice",
-      // @ts-expect-error server rejects a forged role
-      player: 0,
+    t.mutation(api.races.grab, {
+      ...key(0),
+      raceId: id,
+      attempt: 0,
+      generations,
+      log: dive(400),
+      // @ts-expect-error nobody can claim a ball
+      slot: 0,
     }),
   ).rejects.toThrow();
-  expect(await push(id, 1, 1, hold(1, 2))).toBe("level");
-  expect(await push(id, 1, 1, hold(), 1001)).toBe("stale");
-  expect(await push(id, 1, 1, hold(), 999)).toBe("ok");
-  expect(await push(id, 1, 1, hold())).toBe("sequence");
-  expect(await push(id, 1, 0, hold())).toBe("sequence");
-  expect(await push(id, 1, 2, grab())).toBe("role");
-  await advance(100);
-  expect(await push(id, 1, 3, end(), 9000)).toBe("ok");
-  expect(await push(id, 1, 4, hold(2))).toBe("ok");
-  expect(await push(id, 1, 5, hold())).toBe("yell");
-  await advance(500);
-  expect(await push(id, 1, 6, right())).toBe("ok");
-  expect(await push(id, 1, 7, right())).toBe("yell");
-  expect(await push(id, 1, 8, end(2))).toBe("ok");
-  expect(await bucket(id, 3)).toEqual([]);
-  const log = (await bucket(id)).map(unpack);
-  expect(log.map((i) => i.tick)).toEqual([0, 6, 6, 36, 36]);
-  expect(log.every((i) => i.player === 1)).toBe(true);
-  await advance(1500);
-  expect(await push(id, 1, 9, right(2))).toBe("yell");
-  expect(await push(id, 0, 1, hold())).toBe("ok");
-  expect(await push(id, 0, 2, right())).toBe("ok");
-  expect(await push(id, 0, 3, end())).toBe("ok");
-  expect(await push(id, 0, 4, grab())).toBe("ok");
-  expect(await push(id, 1, 10, hold(3))).toBe("closed");
-  expect(await push(id, 0, 5, grab())).toBe("closed");
+  expect((await race()).mine.attempt).toBe(0);
+  expect(await grab(0, dive(400))).toBe("ok");
+  // The same message twice, and a grab while he is still flying.
+  expect(await raw(0, dive(400))).toBe("sequence");
+  await atTick(500);
+  expect(await grab(0, dive(500))).toBe("invalid");
 });
 
-test("hold flood cannot consume commands or block a stale end", async () => {
-  const { start, advance, push } = await setup();
-  const id = await start();
-  await advance(COUNTDOWN_MS + 3);
-  for (let i = 0; i < 10; i++) expect(await push(id, 0, i, hold())).toBe("ok");
-  expect(await push(id, 0, 10, hold())).toBe("hold limit");
-  expect(await push(id, 0, 11, right())).toBe("ok");
-  expect(await push(id, 0, 12, end(), 5000)).toBe("ok");
-  expect(await push(id, 1, 1, hold())).toBe("ok");
+test("steering works all the way to the buzzer", async () => {
+  const { race, start, atTick, grab } = await setup(2, 77);
+  const { mine } = await start();
+  const log = drive(mine.start, 9, 77, 1700);
+  await atTick(1700);
+  expect(await grab(0, log)).toBe("ok");
+  expect((await race()).mine.last).toMatchObject({ outcome: "caught", slot: 9, tick: 1700 });
 });
 
-test("refresh in second twelve gets all buckets, then a departed host times out and is skipped", async () => {
-  const { start, join, advance, push, bucket, live, leave, beat } = await setup();
-  const id = await start();
-  await advance(COUNTDOWN_MS + 3);
-  for (let i = 0; i < 6; i++) {
-    await push(id, 0, i, hold(i));
-    await advance(2000);
-  }
+test("a reload rejoins mid race, a host who leaves keeps their balls and the race ends on time", async () => {
+  const { race, live, join, leave, beat, start, fetch, at, grab } = await setup(3, 77);
+  await start();
+  await fetch(0, 6);
+  const before = await race();
   await join(0);
-  expect((await live())!.turn!.id).toBe(id);
-  const rows = await Promise.all(Array.from({ length: BUCKETS }, (_, i) => bucket(id, 0, i)));
-  expect(
-    rows
-      .flat()
-      .map(unpack)
-      .map((i) => i.tick),
-  ).toEqual([0, 120, 240, 360, 480, 600]);
+  expect(await race()).toEqual(before);
   await leave(0);
-  expect(await push(id, 0, 7, grab(5))).toBe("role");
+  expect(await live()).toBeNull();
   expect((await live(1))!.host).toBe(1);
-  await beat(1);
-  await advance(TURN_MS - 12_000);
-  expect((await live(1))!.turn!.tick).toBe(900);
-  await advance(unwrapMs + 2005);
-  const next = (await live(1))!.turn!;
-  expect(next.order).toEqual([1, 0]);
-  await advance(COUNTDOWN_MS + 3);
-  await push(next.id, 1, 1, hold());
-  await push(next.id, 1, 2, grab());
-  await advance(unwrapMs + 2005);
-  expect((await live(1))!.index).toBe(3);
+  for (const s of [10, 20, 29]) {
+    await at(s * 1000);
+    await beat(1);
+  }
+  await expect(join(0)).rejects.toThrow(/already started/);
+  expect(await grab(1, drive((await race(1)).mine.start, 7, 77, 1740))).toBe("ok");
+  await at(RACE_MS + RACE_SETTLE_MS + 5);
+  const results = (await race(1)).results!;
+  expect(results.map((r) => r.balls).sort()).toEqual([0, 1, 1]);
+  expect(results.find((r) => r.seat === 0)!.balls).toBe(1);
 });
 
-test("missed heartbeats transfer host and an abandoned room reclaims the pile and log", async () => {
-  const { t, beat, advance, start, roomId, live, push } = await setup();
-  const turn = await start();
+test("rooms keep their own pile and never touch the solo machine or feed", async () => {
+  const { t, start, fetch } = await setup(2, 77);
+  const other = await t.mutation(api.rooms.create, key(2));
+  const untouched = await t.run((ctx) => pile(ctx, other));
+  const before = await t.query(api.slots.live, key(0));
+  await start();
+  await fetch(0, 6);
+  expect(await t.run((ctx) => pile(ctx, other))).toEqual(untouched);
+  expect(await t.query(api.slots.live, key(0))).toEqual(before);
+});
+
+test("missed heartbeats hand over the host and an abandoned room is reclaimed", async () => {
+  const { t, beat, advance, start, roomId, live } = await setup();
+  await start();
   await advance(10_000);
-  await push(turn, 1, 1, hold());
   await beat(1);
   await advance(15_005);
   expect((await live(1))!.host).toBe(1);
@@ -223,68 +337,7 @@ test("missed heartbeats transfer host and an abandoned room reclaims the pile an
   await advance(160_000);
   expect(await live(1)).toBeNull();
   expect(await t.run((ctx) => pile(ctx, roomId))).toEqual([]);
-  expect(await t.run((ctx) => ctx.db.query("inputs").first())).toBeNull();
-  expect(await t.run((ctx) => ctx.db.query("turns").first())).toBeNull();
-});
-
-test("private machine, delayed prize and score, independent from other rooms and solo", async () => {
-  const { t, live, roomId, start, push, advance } = await setup();
-  const other = await t.mutation(api.rooms.create, key(2));
-  const untouched = await t.run((ctx) => pile(ctx, other));
-  const before = await t.query(api.slots.live, key(0));
-  const id = await start();
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  await advance(COUNTDOWN_MS + 3);
-  await push(id, 0, 1, hold());
-  await push(id, 0, 2, grab());
-  await advance(unwrapMs - 1);
-  const privateView = (await live(1))!;
-  expect(privateView.turn!.outcome).toBe("caught");
-  expect(privateView.turn!.result).toBeNull();
-  expect(JSON.stringify(privateView)).not.toMatch(
-    /prize|cents|sourceUrl|generation|secret|Sample ·/,
-  );
-  expect(privateView.seats[0].score).toBe(0);
-  expect(await t.run((ctx) => pile(ctx, other))).toEqual(untouched);
-  expect(await t.query(api.slots.live, key(0))).toEqual(before);
-  expect((await t.run((ctx) => pile(ctx, roomId)))[7].generation).toBe(2);
-  await advance(3);
-  const shown = (await live(1))!;
-  const prize = shown.turn!.result!.prize!;
-  expect(prize.name).toMatch(/Sample/);
-  expect(shown.seats[0].score).toBe(prize.cents);
-  expect(Object.keys(prize).sort()).toEqual(["cents", "color", "name", "shape"]);
-});
-
-test("a burst of late words can exhaust the command limit without blocking end", async () => {
-  const { start, advance, push } = await setup();
-  const id = await start();
-  await advance(COUNTDOWN_MS + 3);
-  for (let i = 1; i <= 8; i++) expect(await push(id, 1, i, hold(i))).toBe("ok");
-  await advance(1000);
-  for (let i = 9; i <= 13; i++) expect(await push(id, 1, i, hold(i))).toBe("ok");
-  for (let i = 1; i <= 12; i++) expect(await push(id, 1, i + 13, right(i))).toBe("ok");
-  expect(await push(id, 1, 26, right(13))).toBe("word limit");
-  expect(await push(id, 1, 27, end(13), 4000)).toBe("ok");
-});
-
-test("a player in two matches has independent sequences, rate limits and buckets", async () => {
-  const { t, start, advance, push, bucket } = await setup();
-  const first = await start();
-  const roomId = await t.mutation(api.rooms.create, key(0));
-  const host = { roomId, ...key(0) };
-  const code = (await t.query(api.rooms.live, host))!.code;
-  await t.mutation(api.rooms.join, { ...key(2), code });
-  for (const p of [0, 2]) await t.mutation(api.rooms.ready, { roomId, ...key(p), ready: true });
-  await t.mutation(api.rooms.start, host);
-  const second = (await t.query(api.rooms.live, host))!.turn!.id;
-  await advance(COUNTDOWN_MS + 3);
-  for (let i = 1; i <= 10; i++) expect(await push(first, 0, i, hold())).toBe("ok");
-  expect(await push(first, 0, 11, hold())).toBe("hold limit");
-  expect(await push(second, 0, 1, hold())).toBe("ok");
-  expect(await bucket(second, 2)).toHaveLength(1);
-  expect(await bucket(second, 1)).toEqual([]);
-  expect(await bucket(first, 1)).toHaveLength(10);
+  expect(await t.run((ctx) => ctx.db.query("races").first())).toBeNull();
 });
 
 test("heartbeats alone cannot keep an idle lobby around indefinitely", async () => {

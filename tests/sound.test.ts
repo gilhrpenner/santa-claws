@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Phase, SceneState } from "../shared/contract";
-import { SoundEvents, type Frame } from "../src/sound/events";
-import { mixLevel, quietGain } from "../src/sound/mixer";
+import { clatter, SoundEvents, type Frame } from "../src/sound/events";
+import { liveGain, mixLevel, quietGain } from "../src/sound/mixer";
 import { music } from "../src/sound/music";
 import { idleState } from "../src/scene/idle";
 import { samples } from "../shared/samples";
@@ -29,14 +29,14 @@ test("phase crossings fire once through stalls, duplicate frames, rewind and log
     scene("carrying"),
     scene("dropping", 0.12),
     scene("dropping", 0.51),
-    scene("unwrapping", 0.4, { prize: samples[1][0] }),
+    scene("unwrapping", 0.75, { prize: samples[1][0] }),
     scene("deciding"),
   ];
   const play = () =>
     flight.flatMap((state) =>
       [state, state, { ...state, progress: 0 }].flatMap((s) => read(s, { turn: "first" }).cues),
     );
-  expect(play()).toEqual(["plunge", "grab", "lift", "carry", "drop", "clatter", "gold"]);
+  expect(play()).toEqual(["plunge", "land", "grab", "lift", "carry", "drop", "clatter", "gold"]);
   expect(play()).toEqual([]);
   expect(read(scene("aiming"), { turn: "second" }).cues).toEqual([]);
   expect(read(scene("grabbing", 0.5), { turn: "first" }).cues).toEqual([]);
@@ -69,7 +69,7 @@ test("charge release, persistent pushes, elf wind-up, swing and trolley speed fo
         trolleyX: x,
         swingZ: x,
         elf: { visible: true, windup, dir: "left" },
-        players: [{ level: 1, breath: 1, charge, push: push ? "right" : null }],
+        players: [{ level: 1, charge, push: push ? "right" : null }],
       }),
     );
   move(0, 0, 0, 0);
@@ -98,19 +98,56 @@ test("countdown, misses, slips and risk have separate edges", () => {
   read(scene("risking"), { turn: "b" });
   expect(read(scene("risking", 0.7)).motion.risk).toBeGreaterThan(0.7);
   expect(read(scene("slipped"), { miss: false }).cues).toEqual(["slip"]);
-  expect(read(scene("coal")).cues).toEqual(["coal"]);
+  expect(read(scene("coal")).cues).toEqual(["miss"]);
 });
 
-test("mic turns and all Scream-Off clients stay silent from the first live frame", () => {
-  for (const mode of ["voice", "room"] as const) {
-    for (const phase of ["aiming", "risking", "plunging"] as const) {
-      expect(mixLevel(mode, { state: scene(phase), seconds: 3 })).toBe(0);
-    }
-    expect(mixLevel(mode, { state: scene("grabbing") })).toBe(quietGain);
-    expect(mixLevel(mode, { state: scene("unwrapping") })).toBe(quietGain);
+test("the game is quiet exactly while a mic listens", () => {
+  for (const phase of ["aiming", "risking"] as const) {
+    expect(mixLevel("voice", { state: scene(phase), seconds: 3 })).toBe(liveGain);
+    expect(mixLevel("room", { state: scene(phase), seconds: 3 })).toBe(quietGain);
   }
-  expect(mixLevel("room", { state: scene("aiming"), seconds: -2 })).toBe(quietGain);
+  // In a race the others are still aiming while this player's Santa is busy.
+  expect(mixLevel("room", { state: scene("plunging") })).toBe(quietGain);
+  expect(mixLevel("voice", { state: scene("plunging") })).toBe(1);
+  for (const phase of ["grabbing", "lifting", "slipped", "unwrapping"] as const) {
+    expect(mixLevel("voice", { state: scene(phase) })).toBe(1);
+    expect(mixLevel("room", { state: scene(phase) })).toBe(quietGain);
+  }
   expect(mixLevel("solo", { state: scene("aiming") })).toBe(1);
+});
+
+test("each bounce at a side knocks once, as hard as it looks and on its own side", () => {
+  const read = timeline();
+  const at = (progress: number, knock: SceneState["knock"]) => read(scene("aiming", progress, { knock })).strikes;
+  expect(at(0, { count: 0, speed: 0, x: 0, z: 0, on: "glass" })).toEqual([]);
+  const soft = { count: 1, speed: 2.2, x: -1, z: 0, on: "glass" } as const;
+  expect(at(0.1, soft)).toEqual([{ cue: "glass", power: 0.2, side: -1 }]);
+  expect(at(0.11, soft)).toEqual([]);
+  expect(at(0.2, { count: 2, speed: 40, x: 0, z: 1, on: "rail" })).toEqual([{ cue: "rail", power: 1, side: 0 }]);
+  expect(at(0.1, soft)).toEqual([]);
+  // A new turn starts counting again.
+  expect(read(scene("aiming", 0, { knock: { ...soft, count: 0 } }), { turn: "next" }).strikes).toEqual([]);
+  expect(read(scene("aiming", 0.1, { knock: soft })).strikes).toHaveLength(1);
+});
+
+test("the swing whooshes with his speed, and a still rope is silent", () => {
+  const read = timeline();
+  const at = (progress: number, swingX: number) => read(scene("aiming", progress, { swingX })).motion;
+  at(0, 0.2);
+  expect(at(0.1, 0.2).swing).toBe(0);
+  const slow = at(0.2, 0.205).swing!;
+  const fast = at(0.3, 0.25).swing!;
+  expect(slow).toBeGreaterThan(0);
+  expect(fast).toBeGreaterThan(slow * 3);
+});
+
+test("rain sounds only the strongest landing in a frame and ignores impacts with Santa", () => {
+  const bump = { index: 1, x: 0, y: 9, z: 0, power: 1, on: "santa" } as const;
+  const floor = { index: 2, x: 5, y: 1.2, z: 3, power: 0.6, on: "velvet" } as const;
+  const pile = { index: 3, x: -4.5, y: 3, z: 0, power: 0.8, on: "ball" } as const;
+  expect(clatter([bump])).toEqual([]);
+  expect(clatter([bump, floor])).toEqual([{ cue: "thud", power: 0.6, side: 1 }]);
+  expect(clatter([floor, bump, pile, floor])).toEqual([{ cue: "clack", power: 0.8, side: -1 }]);
 });
 
 test("the music wraps mid-ring without a sample discontinuity", () => {

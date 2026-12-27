@@ -1,4 +1,6 @@
-import type { Phase, SceneState } from "../../shared/contract";
+import { RAIL_HALF_WIDTH, type Phase, type SceneState } from "../../shared/contract";
+import { CARD_FACE_MS, PHASE_MS, UPGRADE_MS } from "../../shared/timing";
+import type { Hit } from "../scene/rain";
 import type { Cue, Loop } from "./effects";
 
 export type Frame = {
@@ -7,9 +9,24 @@ export type Frame = {
   seconds?: number;
   summary?: boolean;
   miss?: boolean;
+  /** Whose voice this device hears. */
+  player?: number;
 };
 
 export type Motion = Partial<Record<Loop, number>>;
+/** A knock with a force from 0 to 1, from -1 on the left to 1 on the right. */
+export type Strike = { cue: Cue; power: number; side: number };
+
+const side = (x: number) => Math.max(-1, Math.min(1, x / RAIL_HALF_WIDTH));
+
+/** Play a single distinct landing per frame, even after a slow render. */
+export function clatter(hits: readonly Hit[]): Strike[] {
+  let loudest: Hit | undefined;
+  for (const hit of hits)
+    if (hit.on !== "santa" && (!loudest || hit.power > loudest.power)) loudest = hit;
+  if (!loudest) return [];
+  return [{ cue: loudest.on === "ball" ? "clack" : "thud", power: loudest.power, side: side(loudest.x) }];
+}
 
 const order: Record<Phase, number> = {
   aiming: 0,
@@ -30,16 +47,20 @@ const order: Record<Phase, number> = {
 // Crossings in the displayed animation, never timeouts based on a guessed
 // flight time. A stalled plunge can stay at 100% until the server replies.
 const accents: Partial<Record<Phase, [number, Cue][]>> = {
-  plunging: [[0, "plunge"]],
+  plunging: [
+    [0, "plunge"],
+    [0.95, "land"],
+  ],
   grabbing: [[0.22, "grab"]],
   lifting: [[0, "lift"]],
   carrying: [[0, "carry"]],
   dropping: [
     [0.1, "drop"],
     [0.46, "clatter"],
+    [0.8, "doorstep"],
   ],
   snatched: [[0, "snatched"]],
-  coal: [[0, "coal"]],
+  coal: [[0, "miss"]],
 };
 
 export class SoundEvents {
@@ -54,7 +75,8 @@ export class SoundEvents {
     const { phase, progress, elf, players, prize } = state;
     const cues: Cue[] = [];
     const motion: Motion = {};
-    const result = { cues, motion };
+    const strikes: Strike[] = [];
+    const result = { cues, motion, strikes };
     const before = this.previous;
     if (turn && turn !== this.turn) {
       if (this.seen.has(turn)) return result;
@@ -88,7 +110,8 @@ export class SoundEvents {
     if (phase === "slipped" && crossed(0)) {
       cues.push((frame.miss ?? state.targetSlot === null) ? "miss" : "slip");
     }
-    if (phase === "unwrapping" && crossed(0.34)) {
+    if (phase === "slipped" && crossed(0.32) && !(frame.miss ?? state.targetSlot === null)) cues.push("land");
+    if (phase === "unwrapping" && crossed(CARD_FACE_MS / (state.targetSlot === null ? UPGRADE_MS : PHASE_MS.unwrapping))) {
       const price = prize?.cents ?? 0;
       cues.push(price >= 50000 ? "jackpot" : price >= 5000 ? "gold" : "unwrap");
     }
@@ -100,7 +123,16 @@ export class SoundEvents {
       motion.motor = Math.min(1, Math.sqrt(distance / dt / 16));
     }
     if (!steering) return result;
-    motion.creak = Math.min(1, Math.hypot(state.swingX, state.swingZ) * 2.2);
+    const lean = Math.hypot(state.swingX, state.swingZ);
+    const rate = dt > 0 ? Math.hypot(state.swingX - old.swingX, state.swingZ - old.swingZ) / dt : 0;
+    motion.swing = Math.min(1, rate / 3);
+    // The rope complains when it carries weight at an angle, not while he hangs still.
+    motion.creak = Math.min(1, lean * (0.5 + 2 * Math.min(1, rate)));
+    const { knock } = state;
+    if (knock && old.knock && knock.count > old.knock.count) {
+      const { on, speed, x } = knock;
+      strikes.push({ cue: on, power: Math.min(1, speed / (on === "rail" ? 24 : 11)), side: x });
+    }
     motion.charge = Math.max(0, ...players.map((p) => p.charge));
     motion.windup = elf.visible && elf.windup < 1 ? elf.windup : 0;
     if (phase === "risking") motion.risk = 0.2 + 0.8 * progress;
