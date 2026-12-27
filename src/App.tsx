@@ -7,6 +7,7 @@ import santa from "./santa.svg";
 import gift from "./gift.svg";
 
 const GameScene = lazy(() => import("./scene/GameScene"));
+const VoiceDemo = lazy(() => import("./voice/Demo"));
 
 function Connection() {
   const health = useQuery(api.health.check);
@@ -20,6 +21,10 @@ function FlatScene() {
 export default function App({ hasConvex = false }: { hasConvex?: boolean }) {
   const [started, setStarted] = useState(false);
   const flat = isFlatView(window.location.search);
+
+  if (new URLSearchParams(window.location.search).get("demo") === "voice") {
+    return <Suspense fallback={null}><VoiceDemo /></Suspense>;
+  }
 
   return (
     <main>

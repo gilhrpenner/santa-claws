@@ -1,0 +1,18 @@
+import { expect, test } from "vitest";
+import { commands } from "../src/voice/words";
+
+test("accepts isolated commands, stretches, repeats, plausible clips and homophones", () => {
+  expect(commands("LLEEEEFFT!!! Riiight, GRRAAABB!")).toEqual(["left", "right", "grab"]);
+  expect(commands("leftleft right-right grabgrab")).toEqual(["left", "right", "grab"]);
+  expect(commands("lef, righ, gra")).toEqual(["left", "right", "grab"]);
+  expect(commands("lefft, write, rite, wright")).toEqual(["left", "right"]);
+  expect(commands("L-e-f-t! ... grab")).toEqual(["left", "grab"]);
+});
+
+test("does not fuzzy-match ordinary words, short fragments, substrings, or phrases", () => {
+  for (const speech of [
+    "bright", "leftover", "alright", "copyright", "grabbed", "crab", "graph", "great",
+    "grand", "raft", "grabby", "lift", "laughed", "g", "gr", "le", "ri", "ray", "rightful",
+    "I left it right there", "write this down", "let's grab lunch", "bright light",
+  ]) expect(commands(speech)).toEqual([]);
+});

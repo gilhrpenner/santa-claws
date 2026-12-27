@@ -9,6 +9,7 @@
  */
 
 import type * as health from "../health.js";
+import type * as voice from "../voice.js";
 
 import type {
   ApiFromModules,
@@ -18,6 +19,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   health: typeof health;
+  voice: typeof voice;
 }>;
 
 /**
