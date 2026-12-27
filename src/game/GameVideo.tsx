@@ -18,7 +18,24 @@ export function GameVideo({ kind, close, start }: { kind: VideoKind; close: () =
   }, []);
 
   return (
-    <dialog className="how-to-play" ref={dialog} onCancel={close} aria-label={title}>
+    <dialog
+      className="how-to-play"
+      ref={dialog}
+      aria-label={title}
+      onCancel={close}
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Escape" || document.fullscreenElement) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        const { clientX, clientY } = event;
+        if (clientX < left || clientX >= right || clientY < top || clientY >= bottom) close();
+      }}
+    >
       {error ? (
         trailer ? <p>Couldn’t load the trailer. Please try again later.</p> : <p>Allow your mic. Say left, right, front or back. Louder words move Santa farther.
           Say grab or press Space to catch a ball.</p>

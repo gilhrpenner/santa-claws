@@ -59,6 +59,22 @@ test("the video pauses voice practice and keeps completed commands", async ({ pa
 });
 
 for (const name of ["How to play", "Watch trailer"]) {
+  test(name + " dismisses on backdrop or Escape with the video focused", async ({ page }) => {
+    await page.goto("/?view=flat");
+    const open = page.getByRole("button", { name: new RegExp(name) });
+    const dialog = page.getByRole("dialog");
+    await open.click();
+    await dialog.locator("video").click();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(dialog).toHaveCount(0);
+    await open.press("Enter");
+    await dialog.locator("video").focus();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+  });
+
   test(name + " keeps controls and actions below the captioned picture", async ({ page }) => {
     await page.goto("/?view=flat");
     await page.getByRole("button", { name: new RegExp(name) }).click();
