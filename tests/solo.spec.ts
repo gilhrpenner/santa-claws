@@ -60,6 +60,8 @@ for (const mode of ["space", "touch"] as const) {
         await key("Enter");
       } else await tap("Play solo");
       await phase("aiming");
+      // Wait for the first voice turn to attach before freezing WebKit's animation clock.
+      await page.waitForFunction(() => typeof Reflect.get(window, "dispatchInput") === "function");
       await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 300));
       await phase("aiming");
       expect(
