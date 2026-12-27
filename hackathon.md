@@ -2,11 +2,11 @@
 
 - **Project:** Santa Claws
 - **Event:** Build Break
-- **What it does:** A Christmas claw machine where the claw is Santa. Steer him in four directions by keys, touch or yelling, solo on a shared pile or in Scream-Off rooms where friends shove him off target. In development, running locally with sample prizes.
-- **Live app:** not deployed
+- **What it does:** A Christmas claw machine where the claw is Santa. Steer him in four directions by keys, touch or yelling, solo on a shared pile or in Scream-Off rooms where friends shove him off target. In development, live with sample prizes.
+- **Live app:** https://santa-claws.gilpenner.workers.dev
 - **Repo:** https://github.com/gilhrpenner/santa-claws
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Cloudflare Workers static assets
+- **Convex deployment:** https://tame-hornet-614.convex.cloud
 - **Components:** @convex-dev/rate-limiter
 - **Partner stack:** convex, sentry
 - **Convex features:** queries, realtime queries, mutations, internal functions, actions, scheduled functions, indexes, registered component
