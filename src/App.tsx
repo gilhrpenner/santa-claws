@@ -1,55 +1,57 @@
-import { ErrorBoundary } from "@sentry/react";
 import { useQuery } from "convex/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ComponentType } from "react";
 import { api } from "../convex/_generated/api";
+import type { GameSceneProps } from "../shared/contract";
 import { isFlatView } from "../shared/view";
+import type { CreateVoice } from "./game/useVoice";
 import santa from "./santa.svg";
-import gift from "./gift.svg";
 
-const GameScene = lazy(() => import("./scene/GameScene"));
 const VoiceDemo = lazy(() => import("./voice/Demo"));
+const SoloGame = lazy(() => import("./game/SoloGame").then((m) => ({ default: m.SoloGame })));
+
+const YellDemo = lazy(() => import("./game/YellDemo").then((m) => ({ default: m.YellDemo })));
 
 function Connection() {
   const health = useQuery(api.health.check);
   return <span role="status">{health === "ok" ? "Connected" : "Connecting…"}</span>;
 }
 
-function FlatScene() {
-  return <img className="gift" src={gift} alt="A red present with a gold ribbon" />;
-}
+type Props = { hasConvex?: boolean; createVoice?: CreateVoice; Scene?: ComponentType<GameSceneProps> };
 
-export default function App({ hasConvex = false }: { hasConvex?: boolean }) {
+export default function App({ hasConvex = false, Scene, createVoice }: Props) {
   const [started, setStarted] = useState(false);
   const flat = isFlatView(window.location.search);
 
-  if (new URLSearchParams(window.location.search).get("demo") === "voice") {
+  const demo = new URLSearchParams(window.location.search).get("demo");
+  if (demo === "voice") {
     return <Suspense fallback={null}><VoiceDemo /></Suspense>;
   }
+  const yell = demo === "yell";
+  if (started || yell)
+    return (
+      <Suspense fallback={<main role="status">Unwrapping…</main>}>
+        {yell ? (
+          <YellDemo createVoice={createVoice} />
+        ) : (
+          <SoloGame
+            back={() => setStarted(false)}
+            Scene={flat ? undefined : Scene}
+            createVoice={createVoice}
+          />
+        )}
+      </Suspense>
+    );
 
   return (
     <main>
       <section className="machine" aria-labelledby="title">
-        {started ? (
-          <div className="scene" role="img" aria-label={flat ? "2D preview" : "3D preview"}>
-            {flat ? (
-              <FlatScene />
-            ) : (
-              <ErrorBoundary fallback={<FlatScene />}>
-                <Suspense fallback={<span role="status">Unwrapping…</span>}>
-                  <GameScene />
-                </Suspense>
-              </ErrorBoundary>
-            )}
-          </div>
-        ) : (
-          <img className="santa" alt="" src={santa} />
-        )}
+        <img className="santa" alt="" src={santa} />
         <h1 id="title">Santa Claws</h1>
-        <button type="button" onClick={() => setStarted(!started)}>
-          {started ? "Back" : "Start"}
-          {!started && <span className="play" aria-hidden="true" />}
+        <button type="button" autoFocus onClick={() => setStarted(true)}>
+          Start <span className="play" aria-hidden="true" />
         </button>
-        <a href={flat ? "?" : "?view=flat"}>Switch to {flat ? "3D" : "2D"}</a>
+        {Scene && <a href={flat ? "?" : "?view=flat"}>Switch to {flat ? "3D" : "2D"}</a>}
+        <a href="?demo=yell">Yell test</a>
       </section>
       <footer>{hasConvex ? <Connection /> : "Local preview"}</footer>
     </main>
