@@ -1,5 +1,6 @@
 import { slotTiers } from "../../shared/machine";
 import {
+  CHUTE,
   TICKS_PER_SECOND,
   type Control,
   type Phase,
@@ -11,9 +12,14 @@ import { evaluateLanding } from "../../shared/sim";
 import { RoundClock } from "./clock";
 import type { Outcome, SoloService, Turn } from "./service";
 
+const liftMs = 750;
+const carryMs = 1300;
 const duration: Partial<Record<Phase, number>> = {
-  plunging: 420,
-  lifting: 460,
+  plunging: 450,
+  grabbing: 300,
+  lifting: liftMs,
+  carrying: carryMs,
+  dropping: 700,
   slipped: 800,
   snatched: 1000,
   coal: 1100,
@@ -40,6 +46,10 @@ export class SoloRun {
   private since = 0;
   private progress = 0;
   private lastSeconds = 0;
+  private playedRun = false;
+  private skipRequested = false;
+  private slipAt = Infinity;
+  private carry = 0;
   private result?: Outcome;
   private upgrade: Prize | null = null;
 
@@ -51,6 +61,18 @@ export class SoloRun {
   get active() {
     return this.phase === "aiming" || this.phase === "risking";
   }
+
+  get inFlight() {
+    return ["plunging", "grabbing", "lifting", "carrying", "dropping"].includes(this.phase);
+  }
+
+  get canSkip() {
+    return this.playedRun && !this.retry && this.inFlight;
+  }
+
+  skip = () => {
+    if (this.canSkip) this.skipRequested = true;
+  };
 
   get seconds() {
     return Math.ceil((this.clock.state.limit - this.clock.state.tick) / TICKS_PER_SECOND);
@@ -66,6 +88,16 @@ export class SoloRun {
 
   get risk() {
     return this.clock.state.mode === "risk";
+  }
+
+  private get caught() {
+    return this.risk ? !!this.upgrade : this.result?.status === "caught";
+  }
+
+  private get missed() {
+    return this.risk
+      ? !this.upgrade && !evaluateLanding(this.clock.state).grip
+      : this.result?.status === "miss";
   }
 
   private get prize() {
@@ -108,6 +140,7 @@ export class SoloRun {
   private next() {
     if (!this.canes) {
       this.summary = true;
+      this.playedRun = true;
       this.phaseTo("attract");
       return;
     }
@@ -118,6 +151,7 @@ export class SoloRun {
       const elapsed = snapshot?.elapsedMs ?? 0;
       this.result = snapshot?.decision ?? undefined;
       this.upgrade = null;
+      this.carry = 0;
       if (snapshot) {
         this.canes = snapshot.canes;
         this.haul = snapshot.haul;
@@ -158,6 +192,7 @@ export class SoloRun {
         this.phaseTo("attract");
         return;
       }
+      this.carry = 0;
       this.clock = new RoundClock({ mode: "risk", seed }, this.now());
       this.phaseTo("risking");
     });
@@ -172,6 +207,8 @@ export class SoloRun {
   };
 
   private drop() {
+    this.slipAt = Infinity;
+    this.skipRequested = false;
     this.phaseTo("plunging");
     if (!this.risk && !this.turn?.snapshot) this.canes--;
     void this.request(async () => {
@@ -182,6 +219,13 @@ export class SoloRun {
         this.result = await this.api.finishSolo(this.turn!.id, log);
         if (this.result.status === "snatched") this.canes++;
         if (this.result.status === "caught") this.decideUntil = this.now() + 120000;
+      }
+      if (this.risk ? !this.caught && !this.missed : this.result?.status === "slipped") {
+        // Only animate a slip *after* settlement. Sample one reproducible
+        // instant in flight without drawing from the service's prize RNG.
+        const { seed, tick } = this.clock.state;
+        const fraction = (Math.imul(seed ^ tick, 0x9e3779b1) >>> 0) / 2 ** 32;
+        this.slipAt = 150 + fraction * (liftMs + carryMs - 250);
       }
     });
   }
@@ -199,18 +243,54 @@ export class SoloRun {
     }
     if (this.summary || this.retry) return;
     const ms = this.risk && this.phase === "unwrapping" ? 1650 : duration[this.phase];
-    this.progress = ms ? Math.min(1, (this.now() - this.since) / ms) : 0;
-    if (this.busy || (ms && this.progress < 1)) return;
+    const elapsed = this.now() - this.since;
+    this.progress = ms ? Math.min(1, elapsed / ms) : 0;
+    if (this.busy) return;
+    if (this.skipRequested) {
+      this.skipRequested = false;
+      if (this.caught) this.carry = 1;
+      this.phaseTo(
+        this.caught
+          ? "unwrapping"
+          : this.risk
+            ? "coal"
+            : this.result?.status === "snatched"
+              ? "snatched"
+              : "slipped",
+      );
+      return;
+    }
+    if (this.phase === "lifting" || this.phase === "carrying") {
+      const flight = this.phase === "lifting" ? Math.min(elapsed, liftMs) : elapsed + liftMs;
+      this.carry = Math.max(0, Math.min(1, (Math.min(flight, this.slipAt) - liftMs) / carryMs));
+      if (flight >= this.slipAt) {
+        this.phaseTo("slipped");
+        return;
+      }
+    }
+    if (ms && this.progress < 1) return;
     switch (this.phase) {
       case "deciding":
         if (this.now() >= this.decideUntil) this.keep();
         break;
       case "plunging":
-        this.phaseTo(!this.risk && this.result?.status === "snatched" ? "snatched" : "lifting");
+        this.phaseTo(!this.risk && this.result?.status === "snatched" ? "snatched" : "grabbing");
+        break;
+      case "grabbing":
+        this.phaseTo("lifting");
         break;
       case "lifting":
-        if (this.risk) this.phaseTo(this.upgrade ? "unwrapping" : "coal");
-        else this.phaseTo(this.result?.status === "caught" ? "unwrapping" : "slipped");
+        this.phaseTo(this.missed ? (this.risk ? "coal" : "slipped") : "carrying");
+        break;
+      case "carrying":
+        this.phaseTo("dropping");
+        break;
+      case "dropping":
+        this.phaseTo("unwrapping");
+        break;
+      case "slipped":
+        if (this.risk) this.phaseTo("coal");
+        else this.next();
         break;
       case "unwrapping":
         if (this.upgrade) {
@@ -220,32 +300,62 @@ export class SoloRun {
         break;
       case "attract":
       case "coal":
-      case "slipped":
       case "snatched":
         this.next();
     }
   };
 
+  /** The live pile settles before the animation does. Our own target follows the animation. */
+  private pileOverride(own: boolean, sealed: boolean, holding: boolean) {
+    if (!own) return undefined;
+    if (sealed) return true;
+    return holding || this.phase === "slipped" ? false : undefined;
+  }
+
   getState = (): SceneState => {
     const { state } = this.clock;
-    const targetSlot = state.grabbed && !this.summary ? evaluateLanding(state).slot : null;
+    const fields = this.clock.display();
+    const { slot } = evaluateLanding(state);
+    const targetSlot = state.grabbed && !this.summary ? slot : null;
+    const holding = (this.phase === "lifting" || this.phase === "carrying") && !this.missed;
     const removed =
-      this.phase === "lifting" ||
+      holding ||
+      this.phase === "dropping" ||
       this.phase === "unwrapping" ||
       this.phase === "deciding" ||
-      this.phase === "snatched";
+      this.phase === "snatched" ||
+      this.phase === "slipped";
+    const settled = this.result?.status;
+    const sealed =
+      (this.phase === "plunging" || this.phase === "grabbing") &&
+      (settled === "caught" || settled === "slipped");
     const slots = slotTiers.map((tier, index) => ({
       tier,
       filled:
         !this.risk &&
-        (this.filled?.[index] ??
+        // The live pile settles before the animation reaches the present.
+        (this.pileOverride(targetSlot === index, sealed, holding) ??
+          this.filled?.[index] ??
           (!(removed && targetSlot === index) &&
             (this.turn?.restockMs[index] ?? 0) <= (state.tick * 1000) / TICKS_PER_SECOND)),
     }));
+    // Ease both trolley and pendulum to rest over the chute. Never touch
+    // clock.state: a retry must settle the identical grab, even mid-carry.
+    if (this.carry) {
+      const t = this.carry ** 2 * (3 - 2 * this.carry);
+      fields.trolleyX = fields.trolleyX * (1 - t) + CHUTE.x * t;
+      fields.trolleyZ = fields.trolleyZ * (1 - t) + CHUTE.z * t;
+      fields.landingX = fields.landingX * (1 - t) + CHUTE.x * t;
+      fields.landingZ = fields.landingZ * (1 - t) + CHUTE.z * t;
+      fields.swingX *= 1 - t;
+      fields.swingZ *= 1 - t;
+    }
+    if (this.active && slot !== null && !slots[slot].filled) fields.grip = 0;
     return {
-      ...this.clock.display(),
+      ...fields,
       phase: this.phase,
       progress: this.progress,
+      holding,
       slots,
       targetSlot,
       prize: this.prize,

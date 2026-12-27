@@ -51,3 +51,14 @@ test("no voice hit ratio without a complete keyboard baseline and ten actual att
   expect(ratio([...keys, ...voice].slice(1))).toBe("—");
   expect(ratio([...keys, ...voice])).toBe("75%");
 });
+
+test("talk and scream both cover every word and target practice covers both axes", () => {
+  const trials = Array.from({ length: 50 }, (_, i) => new Trial("words", i, "voice", 0));
+  for (const expected of ["left", "right", "forward", "back", "grab"]) {
+    for (const level of ["talk", "scream"]) {
+      expect(trials.filter((t) => t.expected === expected && t.level === level)).toHaveLength(5);
+    }
+  }
+  const targets = Array.from({ length: 10 }, (_, i) => new Trial("targets", i, "keys", 0).target);
+  expect(new Set(targets)).toEqual(new Set([2, 6, 7, 8, 10]));
+});

@@ -134,7 +134,7 @@ export class Assembly {
         encoding: "pcm_s16le",
         inactivity_timeout: "30",
       });
-      if (this.options.keyterms) params.set("keyterms_prompt", JSON.stringify(["left", "right", "grab"]));
+      if (this.options.keyterms) params.set("keyterms_prompt", JSON.stringify(["left", "right", "forward", "back", "grab"]));
       if (this.options.noContext) params.set("previous_context_n_turns", "0");
       const ws = new WebSocket("wss://streaming.assemblyai.com/v3/ws?" + params);
       this.ws = ws;

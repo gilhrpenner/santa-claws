@@ -63,7 +63,16 @@ export class RoundClock {
     const fields = sceneFields(this.state);
     if (!this.state.grabbed) {
       const a = sceneFields(this.previous);
-      for (const key of ["trolleyX", "swing", "landingX", "jackpotX"] as const) {
+      for (const key of [
+        "trolleyX",
+        "trolleyZ",
+        "swingX",
+        "swingZ",
+        "landingX",
+        "landingZ",
+        "jackpotX",
+        "jackpotZ",
+      ] as const) {
         fields[key] = a[key] + (fields[key] - a[key]) * this.fraction;
       }
     }

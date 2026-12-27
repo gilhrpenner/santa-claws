@@ -10,9 +10,9 @@ import "./demo.css";
 
 const steps = [
   ["room", "Stay quiet for a moment."],
-  ["whisper", "Whisper “left” close to the mic."],
-  ["talk", "Say “left” in your normal voice."],
-  ["scream", "Give your loudest comfortable “left”."],
+  ["whisper", "Whisper “left” or “right” close to the mic."],
+  ["talk", "Say “forward” or “back” in your normal voice."],
+  ["scream", "Give your loudest comfortable “grab”."],
 ] as const;
 const problems: Partial<Record<VoiceStatus, string>> = {
   denied: "Microphone access was denied. Allow access or play with keys.",
@@ -163,7 +163,7 @@ export default function VoiceDemo({ connection }: { connection?: Connection }) {
                 </button>
               </>}
               {canTest && (live || step === steps.length) && <>
-                <p>{live ? (pilot ? "Try “left”, “right”, then a long “left” straight into “grab”." : "Try “left” and “right”. Only the pilot can grab.") : "Ready for a test turn."}</p>
+                <p>{live ? (pilot ? "Try “left”, “right”, “forward” and “back”, then hold “left” straight into “grab”." : "Try “left”, “right”, “forward” and “back”. Only the pilot can grab.") : "Ready for a test turn."}</p>
                 <button onClick={toggleTurn}>{live ? "End test" : "Start test"}</button>
               </>}
               {!canTest && <p>{status === "asking" ? "Allow microphone access to start." : "Waiting for AssemblyAI…"}</p>}

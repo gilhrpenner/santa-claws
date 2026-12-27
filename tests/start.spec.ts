@@ -13,7 +13,7 @@ test("flat mode opens and exits without loading the WebGL scene", async ({ page 
   await page.getByRole("button", { name: "Play without mic" }).click();
   await expect(page.getByRole("img", { name: "2D preview" })).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back to start" }).click();
   await expect(page.getByRole("button", { name: "Play without mic" })).toBeVisible();
   expect(sceneRequests).toEqual([]);
   expect(errors).toEqual([]);
@@ -39,14 +39,14 @@ test("both start choices are equal, only Yell asks, denial keeps key play availa
   expect((await yell.boundingBox())?.width).toBe((await keys.boundingBox())?.width);
   await keys.click();
   await expect(page.getByText("Practice machine")).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back to start" }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-requested");
   await yell.click();
   await expect(page.locator("html")).toHaveAttribute("data-requested", "yes");
   await expect(page.getByText("Mic off · Use keys or touch")).toBeVisible();
   await expect(page.locator(".score").first()).toContainText("10");
   await page.keyboard.press("Space");
-  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", "plunging");
+  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", /plunging|grabbing|lifting|carrying/);
 });
 
 test("missing WebGL falls through to the flat scene before loading Three", async ({ page }) => {
@@ -83,5 +83,5 @@ test("a failed scene module leaves the flat game playable", async ({ page }) => 
   await page.getByRole("button", { name: "Play without mic" }).click();
   await expect(page.locator(".arcade:not(.dimensional) .flat-machine")).toBeVisible();
   await page.keyboard.press("Space");
-  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", "plunging");
+  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", /plunging|grabbing|lifting|carrying/);
 });

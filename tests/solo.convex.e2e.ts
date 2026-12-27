@@ -72,7 +72,7 @@ test("both windows see the catch and refill, the late pilot gets a refund", asyn
       await expect(haul(winner)).toHaveText(score);
       await expect(canes(winner)).toContainText(String(8 - attempt));
       await expect(winner.getByLabel("Time left")).toHaveText(/1[5678]s/);
-      await winner.getByRole("button", { name: "Back" }).click();
+      await winner.getByRole("button", { name: "Back to start" }).click();
       await winner.getByRole("button", { name: "Top hauls" }).click();
       await expect(winner.getByRole("dialog")).toContainText("Recent grabs");
       return;

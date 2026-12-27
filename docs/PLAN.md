@@ -1,8 +1,8 @@
-# Santa Claws: implementation plan (final, v5)
+# Santa Claws: implementation plan (v6)
 
 ## Context
 
-Santa Claws is our Build Break week 2 entry: a Christmas claw machine where the claw is Santa in his boxers, steered by yelling. The repo has no app code. Entries close **Mon Dec 28, 1:59 AM CST** (Sun 11:59 PM PT).
+Santa Claws is our Build Break week 2 entry: a Christmas claw machine where the claw is Santa in his boxers, steered by yelling. Entries close **Mon Dec 28, 1:59 AM CST** (Sun 11:59 PM PT).
 
 The user approved a multiplayer mode, **Scream-Off**, as the main shared feature: one friend steers while the others scream to shove Santa off target. Force comes from how hard you scream compared with your own range.
 
@@ -14,27 +14,27 @@ Two risks come first: whether yelling steers well, and whether several browsers 
 
 **Scream-Off, 2-4 friends by link.** Everyone pilots once; a two-player match goes round twice.
 1. The pilot has 15 s to line Santa up. Only the pilot can grab. When time runs out he drops wherever he is.
-2. Saboteurs yell "left" or "right" to shove him.
+2. Saboteurs can shove him in any of the four directions.
 3. Screaming drains **breath**, recognised or not.
 4. Total sabotage, kicks included, is capped at 80% of the pilot's full force.
 5. A caught prize scores its price for the pilot. On a miss, the saboteur with the most force in the last 5 s takes half the middle price of the nearest present's band. A tie is split; if nobody pushed, nobody scores.
 
 Rooms have their own pile. Friends hear each other on their own call; in-game voice chat is out of scope.
 
-Only **left, right and grab**. A tug-of-war reads best on one line.
+**Left, right, forward, back and grab.** Santa starts over the middle. Forward moves away from the player (negative Z). Back moves towards the player.
 
-**Presents.** Seven slots in a row. Wrapping shows the price band, not the contents. A taken slot restocks from its band after 3 s.
+**Presents.** Thirteen slots across three rows leave room for a chute at the front left. Wrapping shows the price band. The contents stay hidden until the unwrap. A taken slot restocks from its band after 3 s.
 
 | Tier | Price | Where | Best possible grip |
 |---|---|---|---|
-| 1 | under $50 | middle slots | 0.90 |
-| 2 | $50-500 | between | 0.75 |
-| 3, gold | $500-2,500 | the two edge slots | 0.55 |
+| 1, brown paper | under $50 | centre cross | 0.90 |
+| 2, stripes | $50-500 | outer rows and sides | 0.75 |
+| 3, gold | $500-2,500 | three corners | 0.55 |
 | 4 | over $2,500 | glowing box only | 0.60 |
 
 **Keep or feed the claw (solo only).** Risk a prize on one free 8-second try at a glowing box that slides side to side, with no elf. The win is a random product from the next tier up costing at least 2x yours; the range is shown first and the option is hidden if none fits. Miss and get coal. A run ends only after this is settled.
 
-**Without a mic.** "Play without mic" sits beside "Yell". Hold left or right to charge, release to push; space or a button grabs. In rooms, key force is capped at 70%, kicks included, because keys have less lag. The control type is stored with each yell so replays match.
+**Without a mic.** "Play without mic" sits beside "Yell". Hold an arrow, WASD or a touch-pad direction to charge, then release to push. Space or the Grab button plunges. In rooms, key force is capped at 70%, kicks included, because keys have less lag. The control type is stored with each yell so replays match.
 
 ## Stack
 
@@ -76,7 +76,7 @@ One pure function, 60 ticks a second, used in every browser and in Convex. It re
 | Input | Meaning |
 |---|---|
 | `hold(yell, level)` | Yelling now at this level. The first one starts the yell |
-| `word(yell, left / right / grab)` | The word was recognised |
+| `word(yell, left / right / forward / back / grab)` | The word was recognised |
 | `end(yell)` | Yelling stopped |
 
 - **Charge** is worked out inside the simulation from `hold` until `word`, so it is replayable and cannot be faked separately. It is capped at 1. **Kick = charge x the yell's peak level**, so quiet charging gives a small kick.
@@ -86,20 +86,20 @@ One pure function, 60 ticks a second, used in every browser and in Convex. It re
 - **Breath** drains with level squared while yelling (about 2.5 s at full scream) and refills in 4 s. At zero the yell stops, keeping any charge still waiting for its word.
 - **Lost connection:** a yell ends 1.2 s after that player's last input. A steady scream resends `hold` every 500 ms, so it is only limited by breath.
 - **Late messages** for an ended yell are ignored.
-- **Sabotage cap** applies to kicks plus pushes together.
-- **Swing:** a damped pendulum below the trolley, using plain arithmetic with no sine or cosine, whose results may differ between browsers.
-- **Rail:** Santa bounces back about two slots off the ends, so one full scream cannot park him beside the gold.
-- **Grip:** `best * (1 - 0.6 * offset/0.75 - 0.4 * speed/maxSpeed)`, never below 0.05. An offset over 0.75 misses.
+- **Force caps** use the combined X/Z magnitude of kicks and pushes. All saboteurs share one budget, even when they push in opposite directions.
+- **Swing** follows the trolley on both axes with a damped pendulum. Plain arithmetic keeps replay deterministic across browsers.
+- **Four walls** rebound the trolley about 2.74 units and cut power into that wall until the shove ends. A full scream cannot park Santa on gold.
+- **Grip:** `best * (1 - 0.6 * offset/0.75 - 0.4 * speed/maxSpeed)`, never below 0.05. Offset and speed use both axes. More than 0.75 from the nearest present, in the chute or outside the grid is a miss.
 - **Elf and glowing box** are seeded from the round with integer maths.
 - **Grab:** he drops where he is when the command registers. No rewinding, which would erase other people's shoves.
 
-Force, drag and grip numbers are tuned in Stage 0.
+A 250 ms key hold moves about one column, 300 ms about one row. A settled catch takes about 3.5 s to show the plunge, grab, lift, carry and release into the chute. A failed grip can slip during lift or carry. After the first run, press Grab again to skip the animation. Presentation never changes the result.
 
 ## Voice (`src/voice/`)
 
 **Loudness, on each player's device**
 - Mic with `autoGainControl: false` and echo cancellation on; test noise suppression both ways.
-- An AudioWorklet reports loudness every 20 ms. Setup records the room, a whisper, a normal "left" and a scream.
+- An AudioWorklet reports loudness every 20 ms. Setup records the room, a whispered left or right, a spoken forward or back and a loud grab.
 - A yell starts halfway between the room and that player's whisper, and at least 4 dB above the room. If the whisper is too close to the room, drop that level and start from talking.
 - A yell lasts at least 120 ms. It ends after 80 ms below the start level, or 80 ms at 12 dB below its own peak, so the soft "-ft" in "LEFT" is not cut off. A new 6 dB rise starts the next one. Tune these on Stage 0 clips.
 - Level is your position between whisper and scream, in five steps. Send a change at most 4 times a second, with a small dead zone to stop flicker.
@@ -116,7 +116,7 @@ Force, drag and grip numbers are tuned in Stage 0.
 3. Send a `ForceEndpoint` `T` ms after the start, or when the yell ends if sooner. Choose `T` from 500, 700 and 1,200 ms on Stage 0 clips.
 4. If a yell goes on past `T`: a saboteur's audio becomes silence until it ends. A pilot or solo player keeps streaming into a **grab-only follow-up**, with its own `ForceEndpoint` when the yell ends, so "LEEEEFT... GRAB!" in one breath works.
 5. **Every `ForceEndpoint` has an entry in a queue: yell, grab-only or discard.** All partials and finals go to the oldest entry only, and its final removes it.
-6. The first known word fires that yell. Later changes are ignored, except a "grab" in the same yell.
+6. The first direction fires immediately. Allow short lead-ins like "go" and "Santa" on command-only phrases. Wait for a final transcript before firing "grab", including a grab after a direction.
 7. A yell with no word 1.2 s after its `ForceEndpoint` fizzles, but its entry stays as discard until its final arrives.
 8. Each entry is tied to its game turn and socket. Changing turn marks all entries discard.
 9. **Out of step:** on a final with nothing queued, a `turn_order` that skips, or a final over 3 s overdue, mark everything discard and fire no commands until the queue is empty. If that fails, use keys and reconnect between turns.
@@ -173,7 +173,7 @@ Force, drag and grip numbers are tuned in Stage 0.
 
 **3D contract:** the scene only draws. It receives the simulation state and simple events, never changes them, and runs on made-up data in a demo view, so 3D and game code can be built separately.
 
-All code-built from rounded shapes: a glowing arcade cabinet on a snowy night, and a round, grumpy Santa in candy-cane boxers. Prizes use about 10 toy shapes with name and price tag. Phones get a lower pixel ratio, no bloom and smaller shadows. Physics stays at 60 ticks whatever the frame rate.
+A glowing glass claw machine has a red roof, silver posts and a front-left prize chute. A beaming, slightly daft Santa in candy-cane boxers grabs with two arms and the bobble of his stretchy tuque. The elf stays grumpy. The main view is 3D. The flat fallback shows all three rows without WebGL. Prizes use about 10 toy shapes with name and price tag. Phones get a lower pixel ratio, no bloom and smaller shadows. Physics stays at 60 ticks whatever the frame rate.
 
 About 12 Santa lines and 8 sound effects are generated once and saved in the repo. They play only between yells, so they cannot steer the game. Until they exist, sounds are made in code.
 
@@ -211,14 +211,14 @@ Convex, scene, products and keyboard rooms do not wait for the yelling test. An 
 
 ### Stage 0 gate (15 minutes with the user)
 
-The page prompts and scores: words and levels, "held LEFT then GRAB", then 10 target goes each by voice, sweep mode and keys.
+The page scores all five words at talk and scream levels, loudness and "held LEFT then GRAB". Each player gets 10 target attempts apiece with voice, sweep mode and keys.
 
 | Measure | Pass | Fail |
 |---|---|---|
 | Instant local reaction | under 100 ms | must be fixed in any mode |
 | Right command, talking and screaming | 90% | under 80% |
 | "Held LEFT then GRAB" gives both | 8 in 10 | under 6 |
-| False grabs in 40 left/right yells | 0 | 2 or more |
+| False grabs in 40 directional yells | 0 | 2 or more |
 | Yell start to command, 9 in 10 | under 700 ms | over 1,000 ms |
 | Whisper, talk, scream told apart | 90% | under 75% |
 | Voice hits compared with keys (keys must hit at least 5 in 10) | 70% | under 50% |

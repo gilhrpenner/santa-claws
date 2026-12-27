@@ -85,7 +85,7 @@ export function useVoice(
   const label = failed
     ? "Mic off · Retry"
     : status === "calibrating" && cal < calibration.length
-      ? "Calibrate " + calibration[cal]
+      ? ["Stay quiet", "Whisper left or right", "Say forward or back", "Yell grab"][cal]
       : status === "idle" || status === "ready"
         ? "Yell"
         : status;

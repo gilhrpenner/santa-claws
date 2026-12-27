@@ -1,24 +1,37 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { Control, SceneState, Word, YellEvent } from "../../shared/contract";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import type { Control, Direction, SceneState, Word, YellEvent } from "../../shared/contract";
 
-type Side = Exclude<Word, "grab">;
+const keys = { left: "A", right: "D", forward: "W", back: "S" };
 type Props = {
   input: (event: YellEvent, control: Control) => void;
   getState: () => SceneState;
   hint?: ReactNode;
+  locked?: boolean;
+  skip?: () => void;
 };
 
 function command(code: string): Word | undefined {
   if (code === "ArrowLeft" || code === "KeyA") return "left";
   if (code === "ArrowRight" || code === "KeyD") return "right";
+  if (code === "ArrowUp" || code === "KeyW") return "forward";
+  if (code === "ArrowDown" || code === "KeyS") return "back";
   if (code === "Space") return "grab";
 }
 
-export function Controls({ input, getState, hint }: Props) {
-  const [side, setSide] = useState<Side>();
+export function Controls({ input, getState, hint, locked, skip }: Props) {
+  const [side, setSide] = useState<Direction>();
   const root = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
-  const active = useRef<{ word: Side; source: string; timer: number; yell: number } | null>(null);
+  const active = useRef<{ word: Direction; source: string; timer: number; yell: number } | null>(
+    null,
+  );
   const send = useRef(input);
   useLayoutEffect(() => {
     send.current = input;
@@ -36,8 +49,10 @@ export function Controls({ input, getState, hint }: Props) {
   }
 
   function press(word: Word, source: string) {
-    if (word !== "grab" && active.current) return;
-    if (word === "grab") release(undefined, false);
+    // Roll from one key or finger to another without losing a nudge.
+    // A late keyup for the old source won't release the new charge.
+    if (active.current?.source === source) return;
+    release(undefined, word !== "grab");
     const yell = ++counter.current;
     const hold = () => send.current({ kind: "hold", level: 1, yell }, "keys");
     hold();
@@ -62,7 +77,9 @@ export function Controls({ input, getState, hint }: Props) {
       )
         return;
       e.preventDefault();
-      if (!e.repeat) press(word, e.code);
+      if (e.repeat) return;
+      if (!locked) press(word, e.code);
+      else if (word === "grab") skip?.();
     }
     function up(e: KeyboardEvent) {
       release(e.code);
@@ -81,15 +98,16 @@ export function Controls({ input, getState, hint }: Props) {
       document.removeEventListener("visibilitychange", cancel);
       cancel();
     };
-  }, []);
+  }, [locked, skip]);
 
-  function direction(word: Side) {
+  function direction(word: Direction) {
     const source = (e: PointerEvent) => "pointer" + e.pointerId;
     return (
       <button
         type="button"
-        aria-label={word === "left" ? "Left" : "Right"}
+        aria-label={word[0].toUpperCase() + word.slice(1)}
         className={"push " + word}
+        disabled={locked}
         aria-pressed={side === word}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
@@ -114,7 +132,7 @@ export function Controls({ input, getState, hint }: Props) {
             strokeWidth="5"
           />
         </svg>
-        <kbd>{word === "left" ? "A" : "D"}</kbd>
+        <kbd>{keys[word]}</kbd>
       </button>
     );
   }
@@ -123,13 +141,30 @@ export function Controls({ input, getState, hint }: Props) {
     <div className="controls" ref={root} onContextMenu={(e) => e.preventDefault()}>
       <Meters getState={getState} />
       <div className="pad">
-        {direction("left")}
-        <button className="grab" aria-label="Grab" type="button" onClick={() => press("grab", "button")}>
-          Grab<kbd>Space</kbd>
+        <div className="dpad">
+          {direction("forward")}
+          {direction("left")}
+          {direction("right")}
+          {direction("back")}
+        </div>
+        <button
+          className="grab"
+          aria-label={skip ? "Skip" : "Grab"}
+          disabled={locked && !skip}
+          type="button"
+          onClick={skip ?? (() => press("grab", "button"))}
+        >
+          {skip ? "Skip" : "Grab"}
+          <kbd>Space</kbd>
         </button>
-        {direction("right")}
       </div>
-      <div className="pad-hint">{hint ?? "Hold to charge · Release to push"}</div>
+      <div className="pad-hint">
+        {locked
+          ? skip
+            ? "Press again to skip"
+            : "Hang on, Santa!"
+          : (hint ?? "Hold to charge · Release to push")}
+      </div>
     </div>
   );
 }

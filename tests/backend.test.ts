@@ -133,8 +133,13 @@ test("a risk is free and repeatable, reload hides escrow, only a win pays", asyn
   const resumed = await start();
   expect(resumed).toMatchObject({ phase: "risking", canes: 9, seed, elapsedMs: 1000 });
   expect(JSON.stringify(resumed)).not.toContain("boots");
-  const log = grab(60);
-  expect(evaluateLanding(replay({ seed: seed!, mode: "risk" }, log)).grip).toBeGreaterThan(0);
+  // The box slides over the middle, so an unmoved drop wins if timed right.
+  let at = 1;
+  const grip = () => evaluateLanding(replay({ seed: seed!, mode: "risk" }, grab(at))).grip;
+  while (at < 400 && !grip()) at++;
+  const log = grab(at);
+  expect(grip()).toBeGreaterThan(0);
+  await tick(Math.ceil((at * 1000) / 60));
   const upgrade = await t.mutation(api.turns.finishRisk, { ...args, log });
   expect(upgrade?.cents).toBe(9500);
   expect(await t.mutation(api.turns.finishRisk, { ...args, log: [] })).toEqual(upgrade);

@@ -146,7 +146,7 @@ test("solo listens only after setup and falls back on the same turn when the soc
   });
   await page.goto("/?view=flat");
   await page.getByRole("button", { name: "Yell", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Calibrate room" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stay quiet" })).toBeVisible();
   await expect(page.locator(".arcade")).toHaveCount(0);
   await page.getByRole("button", { name: "Skip setup" }).click();
   await expect(page.getByText("Yell to steer · Grab to drop")).toBeVisible();
@@ -156,5 +156,5 @@ test("solo listens only after setup and falls back on the same turn when the soc
   await expect(page.getByText("Mic off · Use keys or touch")).toBeVisible();
   await expect(page.locator(".score").first()).toContainText("10");
   await page.keyboard.press("Space");
-  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", "plunging");
+  await expect(page.locator(".arcade")).toHaveAttribute("data-phase", /plunging|grabbing|lifting|carrying/);
 });

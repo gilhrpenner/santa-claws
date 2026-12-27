@@ -16,3 +16,18 @@ test("does not fuzzy-match ordinary words, short fragments, substrings, or phras
     "I left it right there", "write this down", "let's grab lunch", "bright light",
   ]) expect(commands(speech)).toEqual([]);
 });
+
+test("matches all four directions after a short lead-in, including depth clips and stretches", () => {
+  expect(commands("Go leeeft!")).toEqual(["left"]);
+  expect(commands("Santa, right")).toEqual(["right"]);
+  expect(commands("Hey Santa, go FOOORRWAARRRDS!")).toEqual(["forward"]);
+  expect(commands("Santa, BAAAACK!!!")).toEqual(["back"]);
+  expect(commands("forw forwar foward fourward forword forwardforward")).toEqual(["forward"]);
+  expect(commands("bac bak bck backward backwards backback")).toEqual(["back"]);
+  expect(commands("Go forward grab!")).toEqual(["forward", "grab"]);
+  expect(commands("Santa, grab")).toEqual(["grab"]);
+  for (const speech of [
+    "go grab lunch", "Santa is back", "Santa grab it", "you go left", "go gra", "go crab",
+    "I look forward to it", "way back", "for", "four", "bag", "background", "forwarding",
+  ]) expect(commands(speech)).toEqual([]);
+});

@@ -156,9 +156,9 @@ test("LEFT then GRAB without a pause, in one transcript or across endpoints", ()
   expect(matcher.queue).toEqual(["yell", "grab-only"]);
   expect(message(760, 0, "left", true)).toEqual([word(1, "left")]);
   expect(message(810, 1, "right")).toEqual([]);
-  expect(message(890, 1, "grab")).toEqual([word(1, "grab")]);
+  expect(message(890, 1, "grab")).toEqual([]);
   expect(end(980)).toEqual([{ kind: "end", yell: 1 }, force, mute]);
-  expect(message(1020, 1, "grab", true)).toEqual([]);
+  expect(message(1020, 1, "grab", true)).toEqual([word(1, "grab")]);
   start(1100); end(1600);
   expect(message(1700, 2, "left grab", true)).toEqual([word(2, "left"), word(2, "grab")]);
 });
@@ -170,4 +170,27 @@ test("no follow-up stream or grab for a saboteur, but holds continue", () => {
   expect(message(720, 0, "left grab", true)).toEqual([word(1, "left")]);
   expect(send(800, { kind: "level", level: 1 })).toEqual([{ kind: "hold", yell: 1, level: 1 }]);
   expect(end(900)).toEqual([{ kind: "end", yell: 1 }]);
+});
+
+test("quick depth yells stay independent and a prefixed partial cannot end the turn", () => {
+  const { start, end, message } = play();
+  start(0);
+  expect(message(90, 0, "go forw")).toEqual([]);
+  expect(message(120, 0, "go forwards")).toEqual([word(1, "forward")]);
+  end(180);
+  start(250);
+  expect(message(260, 0, "go forward", true)).toEqual([]);
+  expect(message(300, 1, "Santa, baaaack")).toEqual([word(2, "back")]);
+  end(370);
+  expect(message(390, 1, "Santa, bak", true)).toEqual([]);
+  start(430);
+  expect(message(500, 2, "go grab")).toEqual([]);
+  end(630);
+  expect(message(690, 2, "go grab lunch", true)).toEqual([]);
+  start(850);
+  expect(message(920, 3, "grab")).toEqual([]);
+  end(960);
+  expect(message(980, 3, "grabbed", true)).toEqual([]);
+  start(1030); end(1450);
+  expect(message(1480, 4, "Santa, grab", true)).toEqual([word(5, "grab")]);
 });
