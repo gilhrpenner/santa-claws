@@ -45,7 +45,7 @@ export type Part = {
   dispose: () => void;
 };
 
-function glowBox(renderer: WebGLRenderer, walls: string, panels: [string, number, number[], number[]][]) {
+function glowBox(generator: PMREMGenerator, walls: string, panels: [string, number, number[], number[]][]) {
   const scene = new Scene();
   const cube = new BoxGeometry();
   const materials: MeshBasicMaterial[] = [];
@@ -60,9 +60,7 @@ function glowBox(renderer: WebGLRenderer, walls: string, panels: [string, number
   };
   add(walls, 1, [0, 0, 0], [20, 14, 20], true);
   for (const panel of panels) add(...panel);
-  const generator = new PMREMGenerator(renderer);
   const target = generator.fromScene(scene, 0.03);
-  generator.dispose();
   cube.dispose();
   for (const material of materials) material.dispose();
   return target;
@@ -80,7 +78,7 @@ export class World {
   /** The last camera used, so the demo can find things on screen. */
   camera: PerspectiveCamera | null = null;
   /** Frames left of the dress rehearsal; the picture is worth showing once this is 0. */
-  warming = 3;
+  warming = 2;
   private backstage: { object: Object3D; visible: boolean; frustumCulled: boolean }[] = [];
   private lights: { key: SpotLight; fill: PointLight };
 
@@ -88,14 +86,16 @@ export class World {
     this.stage.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fine = quality === "high";
     // Warm lamps inside the cabinet, a cold moonlit sky and a string of lamps outside.
-    const warm = glowBox(renderer, "#4a3426", [
+    // Reuse one PMREMGenerator so its blur shaders are only compiled once.
+    const pmrem = new PMREMGenerator(renderer);
+    const warm = glowBox(pmrem, "#4a3426", [
       ["#ffeccb", 4.2, [0, 6.6, 3], [10, 0.4, 5]],
       ["#ffd6a0", 3, [-9.5, 2, 4], [0.4, 7, 3]],
       ["#ffdfb4", 3, [9.5, 2, 4], [0.4, 7, 3]],
       ["#ffe9c8", 1.6, [0, 1, 9.6], [9, 3, 0.3]],
       ["#7fb4ff", 1.6, [0, 3, -9.6], [16, 4, 0.3]],
     ]);
-    const cold = glowBox(renderer, "#0f1b40", [
+    const cold = glowBox(pmrem, "#0f1b40", [
       ["#a9c8ff", 3.4, [-3, 6.7, 1], [11, 0.3, 3.2]],
       ["#cfe0ff", 5, [-9.7, 3, 3.5], [0.3, 6, 1.5]],
       ["#6f95ff", 2.2, [9.7, 2.5, 1], [0.3, 7, 2.4]],
@@ -104,6 +104,7 @@ export class World {
       ["#3f5fb8", 0.8, [0, 1.5, -9.7], [19, 6, 0.3]],
       ["#8fa6dc", 0.55, [0, -6.8, 0], [19, 0.3, 19]],
     ]);
+    pmrem.dispose();
     this.envs = [warm, cold];
     this.studio = createStudio(fine, warm.texture, cold.texture);
 

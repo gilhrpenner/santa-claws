@@ -1,6 +1,7 @@
 import { createElement, useEffect, useState, type ComponentType } from "react";
 import type { GameSceneProps } from "../../shared/contract";
 import { isFlatView } from "../../shared/view";
+import { warmSculptures } from "../scene/kit/sculptStore";
 import { preloadModel } from "../scene/model";
 import { sceneStatus } from "../scene/view";
 import { sceneQuality } from "./Backdrop";
@@ -27,24 +28,34 @@ function Scene(props: GameSceneProps) {
 }
 
 let ahead = false;
-/** The scene, its finish and Santa download together instead of each waiting for the last. */
+/** The scene, its finish, sculptures and Santa run together instead of each waiting for the last. */
 function loadAhead() {
   if (ahead) return;
   ahead = true;
+  const quality = sceneQuality();
   sceneStatus.set({ built: 0.05 });
   preloadModel("Santa");
+  void warmSculptures(quality);
   // Whoever renders the scene handles a failure.
   void openScene().catch(() => {});
-  if (sceneQuality() === "high") void import("../scene/Finish").catch(() => {});
+  if (quality === "high") void import("../scene/Finish").catch(() => {});
 }
 
 export function chooseScene(search: string) {
   if (isFlatView(search) || (!DEFAULT_3D && new URLSearchParams(search).get("view") !== "3d"))
     return;
   try {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    if (!gl) return;
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    // Reuse the inline head probe when available so we don't spin up a second throwaway context.
+    if (!(window as { __scWebgl2?: boolean }).__scWebgl2) {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      if (!gl) return;
+      // Software WebGL can spend seconds on each multisampled frame.
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (info && /swiftshader|llvmpipe|softpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))) {
+        (window as { __scSoftware?: boolean }).__scSoftware = true;
+      }
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
     if (!new URLSearchParams(search).has("demo")) loadAhead();
     return Scene;
   } catch {

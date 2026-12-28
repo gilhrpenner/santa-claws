@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -19,7 +20,7 @@ import { Bulbs, type Bulb } from "../kit/bulbs";
 import { advance, letterGeometry } from "../kit/letters";
 import type { Studio } from "../kit/materials";
 import { clamp, mix, seeded } from "../kit/motion";
-import { ball, block, sculpt, stick, type Lump } from "../kit/sculpt";
+import { sculptNamed } from "../kit/sculpt";
 import { fillet, slab } from "../kit/slab";
 import { GROUND, GUARD, INNER_X, INNER_Z, PIT, type Layout, type Stage } from "../stage";
 import type { Part } from "../world";
@@ -80,7 +81,6 @@ export class Cabinet implements Part {
 
   constructor(private studio: Studio, fine: boolean) {
     this.fine = fine;
-    const lod = fine ? 1 : 1.5;
     const { plastic, silver, chrome } = studio;
 
     this.base();
@@ -137,7 +137,7 @@ export class Cabinet implements Part {
     this.top.add(this.sign.root);
 
     this.fairy = this.fairyLights();
-    this.top.add(this.fairy.root, this.roofSnow(lod));
+    this.top.add(this.fairy.root, this.roofSnow());
     this.root.add(this.top);
 
     // A string of lamps set into the red belt, on the two sides that show.
@@ -175,19 +175,7 @@ export class Cabinet implements Part {
     const feet = new Glue();
     for (const x of [-5.6, 5.6]) for (const z of [-4, 4.2]) feet.add(new CylinderGeometry(0.5, 0.6, 0.5, 20), "#20202c", { p: [x, GROUND + 0.05, z] });
     // A wreath by the prize door, because it is Christmas.
-    const wreath: Lump[] = [];
-    const rand = seeded(8);
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const r = 0.52 + (i % 2 ? 0.07 : -0.05);
-      wreath.push({ d: ball([Math.cos(a) * r, Math.sin(a) * r, rand() * 0.08], [0.19, 0.12, 0.14], a + 0.7), color: i % 3 ? "#1f7a44" : "#2f9a58", melt: 0.02 });
-    }
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.3;
-      wreath.push({ d: ball([Math.cos(a) * 0.53, Math.sin(a) * 0.53, 0.16], 0.075), color: "#ff3f3f", melt: 0.005 });
-    }
-    for (const s of [-1, 1]) wreath.push({ d: ball([s * 0.19, -0.52, 0.2], [0.2, 0.13, 0.09], s * 0.4), color: "#ffcf57", melt: 0.02 });
-    const ring = solid(sculpt(wreath, { min: [-0.85, -0.85, -0.2], max: [0.85, 0.85, 0.4], cell: this.fine ? 0.045 : 0.07 }), this.studio.coldClay, "none");
+    const ring = solid(sculptNamed("wreath", this.fine), this.studio.coldClay, "none");
     ring.position.set(-5.62, -2.05, 4.95);
     this.root.add(feet.mesh(this.studio.coldClay, "none"), ring);
   }
@@ -521,6 +509,7 @@ export class Cabinet implements Part {
   private fairyLights() {
     const swags: Bulb[] = [];
     const wire = new Glue();
+    const segment = new BoxGeometry(1, 0.03, 0.03);
     const colors = ["#ffcc7b", "#fff2bc", "#ffa962", "#ffe6ac"];
     let n = 0;
     const string = (x0: number, z0: number, x1: number, z1: number, loops: number) => {
@@ -533,9 +522,10 @@ export class Cabinet implements Part {
         if (last) {
           const [dx, dy, dz] = [point[0] - last[0], point[1] - last[1], point[2] - last[2]];
           const len = Math.hypot(dx, dy, dz);
-          wire.add(box(len + 0.02, 0.03, 0.03, 0.01, 1), "#123324", {
+          wire.add(segment, "#123324", {
             p: [(point[0] + last[0]) / 2, (point[1] + last[1]) / 2, (point[2] + last[2]) / 2],
             r: [0, Math.atan2(-dz, dx), Math.asin(dy / len)],
+            s: [len + 0.02, 1, 1],
           });
         }
         if (i % 2 === 1) swags.push({ x: point[0], y: point[1] - 0.12, z: point[2], color: colors[n++ % 5]!, size: 0.095 });
@@ -544,32 +534,16 @@ export class Cabinet implements Part {
     };
     string(-6.85, FRONT + 0.06, 6.85, FRONT + 0.06, 6);
     string(-WIDE / 2 - 0.05, -FRONT + 0.3, -WIDE / 2 - 0.05, FRONT - 0.1, 4);
+    segment.dispose();
     this.top.add(wire.mesh(this.studio.coldClay, "none"));
     return new Bulbs(this.studio, swags, 0.5);
   }
 
   /** A thick white duvet on the lid, sagging over its edges, with a fringe of icicles. */
-  private roofSnow(lod: number) {
+  private roofSnow() {
     const rand = seeded(5);
-    const w = WIDE / 2 - 0.75;
-    const d = DEEP / 2 - 0.75;
-    const lumps: Lump[] = [{ d: block([0, 3.28, 0], [w, 0.42, d], 0.36), color: SNOW }];
-    const drip = (x: number, z: number, out: readonly [number, number]) => {
-      const r = 0.34 + rand() * 0.24;
-      const sag = rand() ** 1.6;
-      lumps.push(
-        { d: ball([x, 3.2, z], [r * 1.35, 0.42, r * 1.35]), color: SNOW, melt: 0.3 },
-        { d: stick([x, 3.1, z], [x + out[0] * (0.42 + sag * 0.2), 2.78 - sag * 0.42, z + out[1] * (0.42 + sag * 0.2)], r * 0.8, r * 0.52), color: SNOW, melt: 0.28 },
-      );
-    };
-    for (let i = 0; i < 15; i++) drip(-w + ((i + 0.2 + rand() * 0.6) * 2 * w) / 15, d, [0, 1]);
-    for (let i = 0; i < 10; i++) {
-      drip(-w, -d + ((i + 0.5) * 2 * d) / 10, [-1, 0]);
-      if (i % 2) drip(w, -d + ((i + 0.5) * 2 * d) / 10, [1, 0]);
-    }
-    for (let i = 0; i < 9; i++) lumps.push({ d: ball([(rand() - 0.5) * 2 * w * 0.8, 3.52, (rand() - 0.5) * 2 * d * 0.7], [1.6, 0.26, 1.3]), color: SNOW, melt: 0.4 });
     const duvet = solid(
-      sculpt(lumps, { min: [-7.3, 2.1, -5.7], max: [7.3, 4.1, 5.7], cell: 0.15 * lod, crease: 0.25 }),
+      sculptNamed("roofSnow", this.fine),
       this.studio.make({ rough: 0.75, grain: 5, depth: 0.03, cold: true, lamps: "front", env: 1.8, glow: "#22346c" }),
       "none",
     );
@@ -580,13 +554,7 @@ export class Cabinet implements Part {
       ice.add(new ConeGeometry(0.05 + long * 0.06, long, 7).rotateX(Math.PI), "#d9ecff", { p: [x, 2.42 - long / 2 + 0.08, FRONT + 0.1] });
     }
     // Drifts on the console and the shoulders of the belt.
-    const shelf: Lump[] = [
-      { d: ball([6.75, 0.08, 4.95], [0.42, 0.2, 0.4]), color: SNOW },
-      { d: ball([-6.75, 0.08, 4.9], [0.42, 0.22, 0.42]), color: SNOW },
-      { d: ball([6.1, -1.0, 5.25], [0.5, 0.2, 0.4]), color: SNOW, melt: 0.1 },
-      { d: ball([5.4, -0.98, 5.05], [0.62, 0.17, 0.3]), color: SNOW, melt: 0.2 },
-    ];
-    const drifts = solid(sculpt(shelf, { min: [-7.4, -1.5, 4.3], max: [7.4, 0.5, 6], cell: 0.09 * lod, crease: 0.2 }), this.studio.snow, "none");
+    const drifts = solid(sculptNamed("shelfDrifts", this.fine), this.studio.snow, "none");
     this.root.add(drifts);
     const icicles = new Mesh(ice.geometry(), this.studio.make({ rough: 0.12, coat: 0.6, cold: true, lamps: "front", depth: 0, env: 2.2, glow: "#27457e" }));
     return group(duvet, icicles);

@@ -101,7 +101,24 @@ export function sponsorStock(studio: Studio) {
 export function partnerSheet(studio: Studio) {
   const ready = sheets.get(studio);
   if (ready) return ready;
+  let flush: number | undefined;
+  let remaining = PARTNERS.length;
   const sheet = studio.paint(COLUMNS * WIDTH, ROWS * HEIGHT, (ctx) => {
+    const scheduleUpload = () => {
+      // Batch the 17 SVG arrivals into 1-2 GPU texture uploads instead of 17 full 2048x1280 uploads.
+      if (remaining === 0) {
+        clearTimeout(flush);
+        flush = undefined;
+        sheet.needsUpdate = true;
+        return;
+      }
+      if (flush === undefined) {
+        flush = window.setTimeout(() => {
+          flush = undefined;
+          sheet.needsUpdate = true;
+        }, 40);
+      }
+    };
     PARTNERS.forEach(({ name, src }, index) => {
       const draw = (image?: HTMLImageElement) => {
         ctx.save();
@@ -123,9 +140,16 @@ export function partnerSheet(studio: Studio) {
       };
       draw();
       const logo = new Image();
+      logo.fetchPriority = "low";
+      logo.decoding = "async";
       logo.onload = () => {
         draw(logo);
-        sheet.needsUpdate = true;
+        remaining--;
+        scheduleUpload();
+      };
+      logo.onerror = () => {
+        remaining--;
+        scheduleUpload();
       };
       logo.src = src;
     });

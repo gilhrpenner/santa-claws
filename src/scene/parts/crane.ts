@@ -25,10 +25,14 @@ export class Crane implements Part {
   private swivel = new Group();
   private thief = new Group();
   private sleeve: Hose;
-  private grip: Mesh;
+  private grip?: Mesh;
+  private studio: Studio;
+  private fine: boolean;
 
   constructor(studio: Studio, fine: boolean) {
-    const { lacquer, clay } = studio;
+    this.studio = studio;
+    this.fine = fine;
+    const { lacquer } = studio;
     const metal = studio.make({ rough: 0.26, metal: 0.85, depth: 0, env: 1.1 });
     const steel = "#dfe4ee";
 
@@ -88,6 +92,18 @@ export class Crane implements Part {
     this.swivel.add(ferrule.mesh(studio.gold, "cast"));
     this.root.add(this.rails, this.bridge, this.trolley, this.cable, this.swivel);
 
+    this.sleeve = new Hose(studio.make({
+      color: "#fff", rough: 0.85, grain: 12, depth: 0.02, rest: true,
+      pattern: "diffuseColor.rgb = mix(vec3(0.17, 0.05, 0.36), vec3(0.95, 0.62, 0.12), band(vRest.y * 9.0, 0.6));",
+    }), () => 0.27, 20, 16);
+    this.thief.add(this.sleeve.mesh);
+    this.thief.visible = false;
+    this.root.add(this.thief);
+  }
+
+  /** Built on first snatch so startup never pays for a hidden prop. */
+  private ensureGrip() {
+    if (this.grip) return this.grip;
     const mitten = sculpt(
       [
         { d: ball([0, -0.42, 0], [0.5, 0.46, 0.42]), color: LILAC },
@@ -96,16 +112,11 @@ export class Crane implements Part {
         { d: ball([0, -0.88, 0.38], [0.22, 0.36, 0.18]), color: LILAC, melt: 0.16 },
         { d: ring([0, 0.0, 0], 0.32, 0.15), color: "#fff0d2", melt: 0.04 },
       ],
-      { min: [-0.85, -1.35, -0.65], max: [0.85, 0.3, 0.75], cell: fine ? 0.06 : 0.085 },
+      { min: [-0.85, -1.35, -0.65], max: [0.85, 0.3, 0.75], cell: this.fine ? 0.06 : 0.085 },
     );
-    this.sleeve = new Hose(studio.make({
-      color: "#fff", rough: 0.85, grain: 12, depth: 0.02, rest: true,
-      pattern: "diffuseColor.rgb = mix(vec3(0.17, 0.05, 0.36), vec3(0.95, 0.62, 0.12), band(vRest.y * 9.0, 0.6));",
-    }), () => 0.27, 20, 16);
-    this.grip = solid(mitten, clay);
-    this.thief.add(this.grip, this.sleeve.mesh);
-    this.thief.visible = false;
-    this.root.add(this.thief);
+    this.grip = solid(mitten, this.studio.clay);
+    this.thief.add(this.grip);
+    return this.grip;
   }
 
   arrange({ railY }: Layout) {
@@ -135,7 +146,8 @@ export class Crane implements Part {
 
     this.thief.visible = thief.shown;
     if (!thief.shown) return;
-    const { sleeve, grip } = this;
+    const { sleeve } = this;
+    const grip = this.ensureGrip();
     const { base, hand, wave, grab } = thief;
     const high = Math.max(0.5, hand.y - base.y);
     sleeve.a.copy(base).setY(base.y - 0.6);

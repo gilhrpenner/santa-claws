@@ -21,8 +21,8 @@ import {
 import { box, freeGeometry, Glue, solid, transform } from "../kit/build";
 import { Bulbs, type Bulb } from "../kit/bulbs";
 import { fillSoft, type Studio } from "../kit/materials";
-import { clamp, mix, seeded, smooth } from "../kit/motion";
-import { ball, block, drum, ring, sculpt, stick, type Lump } from "../kit/sculpt";
+import { mix, seeded, smooth } from "../kit/motion";
+import { sculptNamed } from "../kit/sculpt";
 import { GROUND, type Layout, type Stage } from "../stage";
 import type { Part } from "../world";
 
@@ -50,7 +50,6 @@ export class Outside implements Part {
   private lantern: MeshBasicMaterial;
 
   constructor(studio: Studio, fine: boolean) {
-    const lod = fine ? 1 : 1.5;
     const rand = seeded(1225);
 
     const sky = studio.paint(2800, 1280, (ctx) => {
@@ -148,33 +147,14 @@ export class Outside implements Part {
     spill(-10.3, 0.8, 9, 9, "#ffa24c", 0.4);
 
     // Snow banked against the machine hides the join, with a clear step below the prize door.
-    const drift: Lump[] = [];
-    const bank = (path: readonly (readonly [number, number])[], lift: number) => {
-      for (let i = 1; i < path.length; i++) {
-        const [ax, az] = path[i - 1]!;
-        const [bx, bz] = path[i]!;
-        const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.1);
-        for (let k = 0; k < steps; k++) {
-          const from = k / steps;
-          const to = (k + 1) / steps;
-          drift.push({
-            d: stick([mix(ax, bx, from), GROUND - 0.05, mix(az, bz, from)], [mix(ax, bx, to), GROUND - 0.05, mix(az, bz, to)], lift + rand() * 0.22, lift + rand() * 0.18),
-            color: SNOW, melt: 0.3,
-          });
-        }
-      }
-    };
-    bank([[-6.75, -4.6], [-6.8, 4.95], [-4.75, 5.1]], 0.3);
-    bank([[-4.6, 5.15], [-0.85, 5.3]], 0.1);
-    bank([[-0.8, 5.2], [-0.72, 7.05], [6.6, 7.1], [6.7, 5], [6.8, -4.4]], 0.28);
-    this.root.add(solid(sculpt(drift, { min: [-7.8, GROUND - 0.4, -5.4], max: [7.8, GROUND + 0.7, 7.9], cell: 0.17 * lod, crease: 0.2 }), studio.snow, "none"));
+    this.root.add(solid(sculptNamed("drift", fine), studio.snow, "none"));
     this.root.add(this.footprints(studio), this.canes(studio));
 
-    this.root.add(this.forest(studio, rand, lod));
+    this.root.add(this.forest(studio, rand, fine));
     this.root.add(this.village(studio));
-    const { mesh, glow } = this.lampPost(studio, lod);
+    const { mesh, glow } = this.lampPost(studio, fine);
     this.lantern = glow;
-    this.guest = this.snowman(studio, lod);
+    this.guest = this.snowman(studio, fine);
     this.root.add(mesh, this.guest);
 
     // Two dressed trees frame the machine.
@@ -231,35 +211,8 @@ export class Outside implements Part {
     return glue.mesh(studio.coldClay, "none");
   }
 
-  private forest(studio: Studio, rand: () => number, lod: number) {
-    const lumps: Lump[] = [{ d: stick([0, 0, 0], [0, 0.6, 0], 0.24), color: "#5a3526" }];
-    for (let tier = 0; tier < 4; tier++) {
-      const y = 0.55 + tier * 0.78;
-      const r = 1.5 - tier * 0.33;
-      lumps.push({
-        d: (px, py, pz) => {
-          const a = Math.atan2(pz, px);
-          const edge = r + 0.12 * Math.cos(a * 7 + tier * 1.3);
-          const t = clamp((py - y) / 1.25);
-          const q = Math.hypot(px, pz) - edge * (1 - t * 0.86);
-          return Math.max(q * 0.72, y - 0.06 * Math.cos(a * 7 + tier * 1.3) - py, py - y - 1.25);
-        },
-        color: tier % 2 ? "#17594f" : "#134d49",
-        melt: 0.05,
-      });
-      lumps.push({
-        d: (px, py, pz) => {
-          const a = Math.atan2(pz, px);
-          const t = clamp((py - y) / 1.25);
-          const edge = (r + 0.12 * Math.cos(a * 7 + tier * 1.3)) * (1 - t * 0.86);
-          const low = y + 0.32 + 0.16 * Math.cos(a * 5 + tier * 2);
-          return Math.max((Math.hypot(px, pz) - edge - 0.07) * 0.72, low - py, py - y - 1.3);
-        },
-        color: SNOW,
-        melt: 0.08,
-      });
-    }
-    const pine = sculpt(lumps, { min: [-1.8, -0.2, -1.8], max: [1.8, 4.4, 1.8], cell: 0.11 * lod, crease: 0.35 });
+  private forest(studio: Studio, rand: () => number, fine: boolean) {
+    const pine = sculptNamed("pine", fine);
     const spots: [number, number, number][] = [[-14.6, -6, 2.3], [14.9, -7.5, 2.55], [-19.5, -11, 2.1], [20.5, -12, 2.2], [21.5, -2.5, 1.7], [26, -7, 2.3], [30.5, -14, 2.5], [-24, -4, 1.9], [35, -22, 2.4], [41, -27, 2.7], [46, -17, 2.2], [30, -28, 2.1]];
     for (let i = 0; i < 34; i++) {
       const z = -14 - rand() * 42;
@@ -306,7 +259,7 @@ export class Outside implements Part {
   }
 
   /** Santa's trousers are hung out to dry, which explains the boxers. */
-  private lampPost(studio: Studio, lod: number) {
+  private lampPost(studio: Studio, fine: boolean) {
     const x = -10.6;
     const z = 0.6;
     const mesh = new Group();
@@ -326,18 +279,7 @@ export class Outside implements Part {
     const halo = new Mesh(new PlaneGeometry(6.5, 6.5), studio.light(studio.textures.radial, "#ffb050", 0.6));
     halo.position.set(0, 7.9, 0.5);
     mesh.add(flame, halo);
-    const trousers = sculpt(
-      [
-        { d: block([0, 0, 0], [0.72, 0.28, 0.22], 0.14), color: "#c9182a" },
-        { d: stick([-0.38, -0.1, 0], [-0.46, -1.7, 0.05], 0.36, 0.3), color: "#c9182a", melt: 0.12 },
-        { d: stick([0.38, -0.1, 0], [0.5, -1.6, 0.12], 0.36, 0.3), color: "#c9182a", melt: 0.12 },
-        { d: ring([-0.47, -1.82, 0.05], 0.27, 0.13), color: "#f6f4ff", melt: 0.03 },
-        { d: ring([0.51, -1.72, 0.12], 0.27, 0.13), color: "#f6f4ff", melt: 0.03 },
-        { d: block([0, 0.24, 0], [0.74, 0.09, 0.25], 0.06), color: "#2c2a3c", melt: 0.01 },
-        { d: block([0, 0.24, 0.24], [0.15, 0.13, 0.06], 0.04), color: "#ffc24a", melt: 0.01 },
-      ],
-      { min: [-1.1, -2.3, -0.7], max: [1.1, 0.5, 0.7], cell: 0.075 * lod },
-    );
+    const trousers = sculptNamed("trousers", fine);
     const washing = solid(trousers, studio.coldClay, "none");
     washing.position.set(-1.15, 4.72, 0.15);
     washing.rotation.set(0, 0.25, 0.04);
@@ -349,26 +291,8 @@ export class Outside implements Part {
   }
 
   /** He found a very nice coat. He is not giving it back. */
-  private snowman(studio: Studio, lod: number) {
-    const red = "#c9182a";
-    const fur = "#f6f4ff";
-    const lumps: Lump[] = [
-      { d: ball([0, 1.05, 0], [1.4, 1.2, 1.3]), color: SNOW },
-      { d: ball([0, 2.75, 0], [1.05, 0.98, 1.0]), color: red, melt: 0.05 },
-      { d: drum([0, 2.05, 0], 1.28, 0.42, 0.1, 1.02), color: red, melt: 0.12 },
-      { d: stick([-0.8, 3.05, 0.1], [-1.5, 2.3, 0.45], 0.32, 0.3), color: red, melt: 0.1 },
-      { d: stick([0.8, 3.05, 0.1], [1.1, 2.2, 0.95], 0.32, 0.3), color: red, melt: 0.1 },
-      { d: ball([-1.62, 2.12, 0.52], 0.27), color: "#1f8a56", melt: 0.02 },
-      { d: ball([1.1, 2.05, 1.12], 0.27), color: "#1f8a56", melt: 0.02 },
-      { d: ball([0, 4.2, 0], [0.82, 0.76, 0.78]), color: SNOW, melt: 0.02 },
-    ];
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      lumps.push({ d: ball([Math.sin(a) * 1.26, 1.62, Math.cos(a) * 1.22], 0.21), color: fur, melt: 0.06 });
-      if (i % 2) lumps.push({ d: ball([Math.sin(a) * 0.74, 3.56, Math.cos(a) * 0.72], 0.2), color: fur, melt: 0.06 });
-    }
-    for (let i = 0; i < 6; i++) lumps.push({ d: ball([0, 1.85 + i * 0.3, 1.12 - Math.abs(i - 2) * 0.03 - (i > 3 ? 0.16 * (i - 3) : 0)], 0.17), color: fur, melt: 0.05 });
-    const body = solid(sculpt(lumps, { min: [-2.1, -0.2, -1.6], max: [1.7, 5.1, 1.65], cell: 0.1 * lod, crease: 0.4 }), studio.coldClay, "none");
+  private snowman(studio: Studio, fine: boolean) {
+    const body = solid(sculptNamed("snowman", fine), studio.coldClay, "none");
     const bits = new Glue()
       .add(new TorusGeometry(1.08, 0.1, 8, 36), "#2c2a3c", { p: [0, 2.32, 0], r: [Math.PI / 2, 0, 0], s: [1, 0.98, 1.4] })
       .add(box(0.42, 0.36, 0.1, 0.05, 1), "#ffc24a", { p: [0, 2.32, 1.12] })

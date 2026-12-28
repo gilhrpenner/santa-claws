@@ -1,12 +1,24 @@
-import "./instrument";
-import { reactErrorHandler } from "@sentry/react";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { captureEarlyError, drainEarlyCapture, installEarlyCapture } from "./earlyErrors";
 import { restoreView } from "./game/account";
 import { connect } from "./game/convex";
+import { setMetricSink } from "./telemetry";
 import "./styles.css";
+
+const sentryWanted = !!(import.meta.env.VITE_SENTRY_DSN || import.meta.env.DEV);
+if (sentryWanted) {
+  installEarlyCapture();
+  // Load @sentry/react in its own async chunk so it never blocks first render or 3D startup.
+  void import("./instrument").catch(() => {
+    drainEarlyCapture(null);
+    setMetricSink(null);
+  });
+} else {
+  setMetricSink(null);
+}
 
 restoreView();
 
@@ -27,11 +39,11 @@ const online = onlineGame();
 
 const root = createRoot(
   document.getElementById("root")!,
-  import.meta.env.VITE_SENTRY_DSN
+  sentryWanted
     ? {
-        onCaughtError: reactErrorHandler(),
-        onUncaughtError: reactErrorHandler(),
-        onRecoverableError: reactErrorHandler(),
+        onCaughtError: captureEarlyError,
+        onUncaughtError: captureEarlyError,
+        onRecoverableError: captureEarlyError,
       }
     : undefined,
 );

@@ -23,14 +23,17 @@ export type At = {
 
 const matrix = new Matrix4();
 const quaternion = new Quaternion();
+const pos = new Vector3();
+const scl = new Vector3();
+const euler = new Euler();
+const tint = new Color();
 
 export function transform({ p = [0, 0, 0], r = [0, 0, 0], s = 1 }: At, out = matrix) {
-  const scale = typeof s === "number" ? [s, s, s] : s;
-  return out.compose(
-    new Vector3(...p),
-    quaternion.setFromEuler(new Euler(...r)),
-    new Vector3(scale[0], scale[1], scale[2]),
-  );
+  pos.set(p[0], p[1], p[2]);
+  euler.set(r[0], r[1], r[2]);
+  if (typeof s === "number") scl.set(s, s, s);
+  else scl.set(s[0], s[1], s[2]);
+  return out.compose(pos, quaternion.setFromEuler(euler), scl);
 }
 
 /** Gathers painted parts that share a material and glues them into one mesh. */
@@ -38,19 +41,34 @@ export class Glue {
   private parts: BufferGeometry[] = [];
 
   add(geometry: BufferGeometry, color: ColorRepresentation | null, at: At = {}) {
-    const part = geometry.index ? geometry.clone() : geometry.clone().setIndex(
-      Array.from({ length: geometry.attributes.position!.count }, (_, i) => i),
-    );
-    for (const name of Object.keys(part.attributes))
-      if (name !== "position" && name !== "normal" && name !== "color") part.deleteAttribute(name);
-    const count = part.attributes.position!.count;
-    const tint = new Color(color ?? "#fff");
-    const baked = part.attributes.color as BufferAttribute | undefined;
+    const part = new BufferGeometry();
+    const srcPos = geometry.attributes.position!;
+    const count = srcPos.count;
+    part.setAttribute("position", srcPos.clone());
+    if (geometry.attributes.normal) part.setAttribute("normal", geometry.attributes.normal.clone());
+    if (geometry.index) {
+      part.setIndex(geometry.index.clone());
+    } else {
+      const idx = count < 65536 ? new Uint16Array(count) : new Uint32Array(count);
+      for (let i = 0; i < count; i++) idx[i] = i;
+      part.setIndex(new BufferAttribute(idx, 1));
+    }
+    tint.set(color ?? "#fff");
+    const tr = tint.r, tg = tint.g, tb = tint.b;
+    const baked = geometry.attributes.color as BufferAttribute | undefined;
     const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      colors[i * 3] = tint.r * (baked ? baked.getX(i) : 1);
-      colors[i * 3 + 1] = tint.g * (baked ? baked.getY(i) : 1);
-      colors[i * 3 + 2] = tint.b * (baked ? baked.getZ(i) : 1);
+    if (baked) {
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = tr * baked.getX(i);
+        colors[i * 3 + 1] = tg * baked.getY(i);
+        colors[i * 3 + 2] = tb * baked.getZ(i);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = tr;
+        colors[i * 3 + 1] = tg;
+        colors[i * 3 + 2] = tb;
+      }
     }
     part.setAttribute("color", new BufferAttribute(colors, 3));
     part.applyMatrix4(transform(at));

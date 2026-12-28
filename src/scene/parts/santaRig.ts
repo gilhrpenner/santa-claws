@@ -1,4 +1,4 @@
-import { DynamicDrawUsage, Mesh, Quaternion, Vector3, type Group } from "three";
+import { BufferAttribute, DynamicDrawUsage, Mesh, Quaternion, Vector3, type Group } from "three";
 import { smooth } from "../kit/motion";
 import { type Arm, Posture } from "../posture";
 import type { Stage } from "../stage";
@@ -16,23 +16,43 @@ const bootCuff = 2;
  * trim, and the pom into the beard. Bind just these vertices to joints, preserving the
  * authored seams, UVs, contact shading and normals, without splitting up the draw calls. */
 class Skin {
-  private positions;
-  private normals;
-  private rest;
-  private restNormals;
+  private positions: BufferAttribute;
+  private normals: BufferAttribute;
+  private rest: BufferAttribute;
+  private restNormals: BufferAttribute;
   private readonly vertices: { i: number; side: number; weight: number }[] = [];
 
   constructor(mesh: Mesh, weight: (p: Vector3, i: number) => number) {
     const geo = mesh.geometry;
-    geo.translate(...mesh.position.toArray());
+    const rawPos = geo.getAttribute("position");
+    const rawNorm = geo.getAttribute("normal");
+    const count = rawPos.count;
+    // Unpack quantized or interleaved GLB attributes into Float32 buffers with the node transform baked in.
+    const pos = new Float32Array(count * 3);
+    const norm = new Float32Array(count * 3);
+    const sx = mesh.scale.x, sy = mesh.scale.y, sz = mesh.scale.z;
+    const tx = mesh.position.x, ty = mesh.position.y, tz = mesh.position.z;
+    for (let i = 0; i < count; ++i) {
+      point.fromBufferAttribute(rawPos, i);
+      pos[i * 3] = point.x * sx + tx;
+      pos[i * 3 + 1] = point.y * sy + ty;
+      pos[i * 3 + 2] = point.z * sz + tz;
+      normal.fromBufferAttribute(rawNorm, i).normalize();
+      norm[i * 3] = normal.x;
+      norm[i * 3 + 1] = normal.y;
+      norm[i * 3 + 2] = normal.z;
+    }
+    this.positions = new BufferAttribute(pos, 3);
+    this.normals = new BufferAttribute(norm, 3);
+    this.positions.setUsage(DynamicDrawUsage);
+    this.normals.setUsage(DynamicDrawUsage);
+    geo.setAttribute("position", this.positions);
+    geo.setAttribute("normal", this.normals);
     mesh.position.setScalar(0);
+    mesh.scale.setScalar(1);
     mesh.frustumCulled = false;
-    this.positions = geo.getAttribute("position");
-    this.normals = geo.getAttribute("normal");
     this.rest = this.positions.clone();
     this.restNormals = this.normals.clone();
-    if ("setUsage" in this.positions) this.positions.setUsage(DynamicDrawUsage);
-    if ("setUsage" in this.normals) this.normals.setUsage(DynamicDrawUsage);
     for (let i = 0; i < this.rest.count; ++i) {
       point.fromBufferAttribute(this.rest, i);
       const w = weight(point, i);

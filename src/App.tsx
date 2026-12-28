@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { GameSceneProps } from "../shared/contract";
 import { isFlatView } from "../shared/view";
-import { Backdrop, useSceneStatus } from "./game/Backdrop";
+import { Backdrop, useSceneFailed } from "./game/Backdrop";
 import { SoloGame } from "./game/SoloGame";
 import { Start } from "./game/Start";
 import { pendingHaul } from "./game/account";
@@ -22,6 +22,7 @@ import { createSampleService, type SoloService } from "./game/service";
 import { SoloRun } from "./game/solo";
 import { useVoice, type CreateVoice } from "./game/useVoice";
 import { machine } from "./scene/idle";
+import { sceneStatus } from "./scene/view";
 import { useSoundSession } from "./sound";
 import { preloadAnnouncer } from "./sound/announcer";
 import { sound } from "./sound/session";
@@ -51,7 +52,7 @@ function newRun(service: SoloService) {
 /** The 3D machine stays put behind whichever page is up. Pages get no Scene if it ever fails. */
 export default function App({ connection }: { connection?: Connection }) {
   const [Scene] = useState(() => chooseScene(location.search));
-  const { failed } = useSceneStatus();
+  const failed = useSceneFailed();
   const demo = new URLSearchParams(location.search).get("demo");
   useSoundSession(demo);
   if (demo === "sound")
@@ -104,8 +105,21 @@ function Pages({ connection, demo, Scene }: PagesProps) {
     onMeter: () => {},
   }, true, "solo");
 
-  // Ready before anybody asks, so Claw Rush opens at once.
-  useEffect(() => void openScreamOff().catch(() => {}), []);
+  // Ready once the 3D backdrop is up (or immediately in flat view), so Claw Rush opens at once
+  // without competing for startup bandwidth.
+  useEffect(() => {
+    const preload = () => void openScreamOff().catch(() => {});
+    if (!Scene || sceneStatus.get().ready) {
+      preload();
+      return;
+    }
+    const stop = sceneStatus.subscribe(() => {
+      if (!sceneStatus.get().ready && !sceneStatus.get().failed) return;
+      stop();
+      preload();
+    });
+    return stop;
+  }, [Scene]);
 
   useEffect(() => {
     if (!live || !connection || play || rooms || location.search.includes("demo=")) return;

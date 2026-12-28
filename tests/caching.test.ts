@@ -69,3 +69,21 @@ test("kept sculptures come back exactly, and a cut-off file is refused", async (
   expect(unpack(bytes)).toEqual(shapes);
   expect(() => unpack(bytes.slice(0, -8))).toThrow();
 });
+
+test("a stalled worker cannot block scenery construction indefinitely", async () => {
+  const { warmSculptures } = await import("../src/scene/kit/sculptStore");
+  const terminate = vi.fn();
+  vi.stubGlobal("Worker", class {
+    postMessage() {}
+    terminate = terminate;
+  });
+  vi.useFakeTimers();
+  try {
+    const startup = warmSculptures("high");
+    await vi.advanceTimersByTimeAsync(2500);
+    await startup;
+    expect(terminate.mock.calls.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { VoiceStatus, YellEvent } from "../../shared/contract";
-import { monitoring, record, type Labels, type Mode, type Renderer } from "../telemetry";
+import { monitoring, onMonitoringChange, record, type Labels, type Mode, type Renderer } from "../telemetry";
 import type { SoloService } from "./service";
 
 /** From the first sound of a yell to its first recognised command. Never looks at the command. */
@@ -105,8 +105,13 @@ export class FrameSample {
 
 /** Samples the pace of a game on screen, about once a minute. */
 export function useFramePace(mode: Mode, renderer?: Renderer) {
+  const [active, setActive] = useState(monitoring);
   useEffect(() => {
-    if (!renderer || !monitoring()) return;
+    setActive(monitoring());
+    return onMonitoringChange(() => setActive(monitoring()));
+  }, []);
+  useEffect(() => {
+    if (!renderer || !active) return;
     const kind = renderer;
     let frame = 0;
     let last: number | undefined;
@@ -138,5 +143,5 @@ export function useFramePace(mode: Mode, renderer?: Renderer) {
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", skip);
     };
-  }, [mode, renderer]);
+  }, [mode, renderer, active]);
 }

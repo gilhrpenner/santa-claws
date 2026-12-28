@@ -1,18 +1,19 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import {
   HalfFloatType, NeutralToneMapping, PCFShadowMap, WebGLRenderTarget,
   type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { GameSceneProps } from "../../shared/contract";
-import { keepMade, openKept } from "./kit/keep";
+import { keepMade, warmSculptures } from "./kit/keep";
+import { warmSanta } from "./parts/santa";
 import { sceneStatus } from "./view";
 import { record } from "../telemetry";
 import { World } from "./world";
 
 /** The finishing passes once they have loaded. Not `lazy`, which adds 300 ms (see SceneLoader). */
 function useFinish(wanted: boolean) {
-  const [loaded, setLoaded] = useState<{ Finish: () => ReactNode }>();
+  const [loaded, setLoaded] = useState<{ Finish: ComponentType }>();
   useEffect(() => {
     if (!wanted) return;
     let here = true;
@@ -61,10 +62,14 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
     let here = true;
     let built: World | undefined;
     let saving: number | undefined;
-    openKept(quality)
-      .then(() => {
+    warmSculptures(quality)
+      .then(async () => {
         if (!here) return;
         built = new World(gl, scene, quality);
+        // If Santa has already finished parsing, attach it before compileAhead so its shaders
+        // compile in parallel with the rest of the world instead of stalling on arrival.
+        await Promise.race([built.santa.loaded, Promise.resolve()]);
+        if (!here) return;
         compileAhead(gl, built, scene, camera);
         sceneStatus.set({ built: 0.35 });
         setWorld(built);
@@ -128,6 +133,9 @@ function Diorama({ getState, quality, probe }: GameSceneProps & { probe?: Probe 
 export function SceneCanvas({ getState, quality, probe }: GameSceneProps & { probe?: Probe }) {
   const fine = quality === "high";
   const Finish = useFinish(fine);
+  useEffect(() => {
+    warmSanta();
+  }, []);
   return (
     <Canvas
       key={quality}
@@ -140,7 +148,7 @@ export function SceneCanvas({ getState, quality, probe }: GameSceneProps & { pro
         gl.debug.checkShaderErrors = import.meta.env.DEV;
         sceneStatus.set({ built: 0.2 });
         // Fades in once every shader is ready.
-        Object.assign(gl.domElement.style, { opacity: "0", transition: "opacity 0.35s" });
+        Object.assign(gl.domElement.style, { opacity: "0", transition: "opacity 0.15s" });
       }}
     >
       {/* Together, because the finishing passes change how every shader is compiled. */}

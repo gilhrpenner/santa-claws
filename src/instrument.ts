@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/react";
-import { metricFilter } from "./telemetry";
+import { drainEarlyCapture } from "./earlyErrors";
+import { metricFilter, setMetricSink } from "./telemetry";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;
 const startupName = "Santa Claws startup";
@@ -95,6 +96,28 @@ if (dsn) {
     },
   });
 
+  setMetricSink((name, value, labels, type, unit) => {
+    const client = Sentry.getClient();
+    if (!client) return;
+    // The SDK stamps a trace ID after beforeSendMetric. A new scope has a new random one,
+    // so the metrics of one page cannot be joined to each other or to an error.
+    const scope = new Sentry.Scope();
+    scope.setClient(client);
+    const options = { attributes: labels, unit, scope };
+    if (type === "counter") Sentry.metrics.count(name, value, options);
+    else Sentry.metrics.distribution(name, value, options);
+  });
+  drainEarlyCapture((error) => {
+    if (Sentry.getClient()) Sentry.captureException(error);
+  });
+
+  // A quick tab switch can precede the SDK's visibility listener.
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") void Sentry.flush(2000);
+
   const startup = Sentry.startInactiveSpan({ name: startupName, op: "pageload" });
-  window.addEventListener("load", () => startup.end(), { once: true });
+  if (typeof document !== "undefined" && document.readyState === "complete") startup.end();
+  else window.addEventListener("load", () => startup.end(), { once: true });
+} else {
+  setMetricSink(null);
+  drainEarlyCapture(null);
 }

@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/react";
+import type * as Sentry from "@sentry/react";
 
 const mode = ["solo", "room"] as const;
 const renderer = ["flat", "high", "low"] as const;
@@ -45,7 +45,16 @@ export type Labels<N extends MetricName> = {
 };
 export type Mode = (typeof mode)[number];
 export type Renderer = (typeof renderer)[number];
-type Metric = Parameters<NonNullable<Sentry.BrowserOptions["beforeSendMetric"]>>[0];
+
+export type Metric = Parameters<NonNullable<Sentry.BrowserOptions["beforeSendMetric"]>>[0];
+
+export type MetricSink = (
+  name: MetricName,
+  value: number,
+  labels: Record<string, string>,
+  type: "counter" | "distribution",
+  unit?: string,
+) => void;
 
 /**
  * The last stop before the SDK. It builds a new metric from the schema instead of removing what looks
@@ -76,17 +85,42 @@ export function metricFilter() {
   };
 }
 
+let state: "pending" | "active" | "disabled" = "pending";
+let sink: MetricSink | null = null;
+const pending: { name: MetricName; value: number; labels: Record<string, string> }[] = [];
+const listeners = new Set<() => void>();
+
+/** Connects the asynchronously loaded Sentry SDK, or disables queuing when no DSN is configured. */
+export function setMetricSink(next: MetricSink | null) {
+  sink = next;
+  state = next ? "active" : "disabled";
+  const queued = pending.splice(0);
+  if (next) {
+    for (const item of queued) {
+      const rule = schema[item.name];
+      next(item.name, item.value, item.labels, rule.type, rule.unit);
+    }
+  }
+  for (const listener of listeners) listener();
+}
+
+export function onMonitoringChange(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /** False without a DSN. Then nothing should be measured either. */
-export const monitoring = () => !!Sentry.getClient();
+export const monitoring = () => state === "active";
 
 export function record<N extends MetricName>(name: N, value: number, labels: Labels<N>) {
-  const client = Sentry.getClient();
-  if (!client) return;
-  // The SDK stamps a trace ID after beforeSendMetric. A new scope has a new random one,
-  // so the metrics of one page cannot be joined to each other or to an error.
-  const scope = new Sentry.Scope();
-  scope.setClient(client);
-  const options = { attributes: labels, unit: schema[name].unit, scope };
-  if (schema[name].type === "counter") Sentry.metrics.count(name, value, options);
-  else Sentry.metrics.distribution(name, value, options);
+  const rule = schema[name];
+  if (sink) {
+    sink(name, value, labels as Record<string, string>, rule.type, rule.unit);
+    return;
+  }
+  if (state === "pending" && pending.length < 160) {
+    pending.push({ name, value, labels: { ...(labels as Record<string, string>) } });
+  }
 }

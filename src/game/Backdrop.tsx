@@ -1,24 +1,45 @@
-import { ErrorBoundary } from "@sentry/react";
 import {
+  Component,
   Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
   type ComponentType,
+  type ReactNode,
 } from "react";
 import type { GameSceneProps, SceneQuality } from "../../shared/contract";
+import { captureEarlyError } from "../earlyErrors";
 import { attractState } from "../scene/idle";
 import { sceneStatus, view } from "../scene/view";
 import { machineZoom } from "./machineZoom";
 import "./night.css";
 
 export const useSceneStatus = () => useSyncExternalStore(sceneStatus.subscribe, sceneStatus.get);
+export const useSceneFailed = () =>
+  useSyncExternalStore(sceneStatus.subscribe, () => sceneStatus.get().failed);
+
+class SceneErrorBoundary extends Component<
+  { onError: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    captureEarlyError(error);
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 let quality: SceneQuality | undefined;
 /** Decided once per page, so whoever asks gets what is on screen. */
 export const sceneQuality = () =>
-  (quality ??= window.matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high");
+  (quality ??= (window as { __scSoftware?: boolean }).__scSoftware || window.matchMedia("(pointer: coarse), (max-width: 760px)").matches ? "low" : "high");
 
 /**
  * The one 3D machine behind every screen. It is built while the start screen is up and never
@@ -27,11 +48,11 @@ export const sceneQuality = () =>
 export function Backdrop({ Scene }: { Scene: ComponentType<GameSceneProps> }) {
   return (
     <div className="backdrop" aria-hidden="true">
-      <ErrorBoundary onError={() => sceneStatus.set({ failed: true, ready: false })}>
+      <SceneErrorBoundary onError={() => sceneStatus.set({ failed: true, ready: false })}>
         <Suspense>
           <Scene getState={currentState} quality={sceneQuality()} />
         </Suspense>
-      </ErrorBoundary>
+      </SceneErrorBoundary>
     </div>
   );
 }
