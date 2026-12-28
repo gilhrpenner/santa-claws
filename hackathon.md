@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime-agent
 - **Started:** 2026-12-27T02:32:20Z
-- **Last updated:** 2026-12-27T23:39:15Z
+- **Last updated:** 2026-12-28T00:09:39Z
 
 ## Partner evidence
 
@@ -110,3 +110,13 @@ Converted Santa’s shading texture to WebP while keeping the mesh and rig intac
 (`public/Santa.glb`). Sentry now measures when the 3D machine starts to appear
 separately from page load. The metric reports once with a fixed graphics quality
 label (`src/scene/GameScene.tsx`, `src/telemetry.ts`, `tests/monitoring.spec.ts`).
+
+### 2026-12-27 - 7ada3a4
+Web Workers shape snow and trees while Santa downloads. Repeat visits reuse
+the geometry. A stalled worker falls back to local construction. Santa now
+downloads in 283,389 bytes. We also split Sentry out of the initial bundle
+and queue startup errors until it loads. In five cold Chrome visits per build
+at 50 Mbps and 35 ms latency on a local server, median time to 90% opacity
+with Play solo enabled fell from 1.57 s to 0.86 s
+(`src/scene/kit/sculptStore.ts`, `tests/caching.test.ts`, `src/earlyErrors.ts`,
+`src/instrument.ts`, `vite.config.ts`).
